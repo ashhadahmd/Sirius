@@ -2,8 +2,7 @@ import React from 'react';
 import { pushOnce } from '../utils/navigation';
 import { useTabs } from './tabs';
 import { UpdateBanner } from '../components/UpdateBanner';
-import { HomeAd } from '../components/HomeAd';
-import { Linking, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { ChevronRight, ExternalLink, TriangleAlert } from 'lucide-react-native';
@@ -256,7 +255,6 @@ function AlertStrip({ short, atRisk }: { short: Subject[]; atRisk: Subject[] }) 
 }
 
 export default function HomeScreen() {
-  const { width: windowWidth } = useWindowDimensions();
   const { goTo } = useTabs();
   const email = useAuthStore((s) => s.email);
   const profile = useProfile();
@@ -338,8 +336,6 @@ export default function HomeScreen() {
                 </PressableScale>
               </SurfaceCard>
             </Animated.View>
-
-            <HomeAd width={windowWidth - 40} />
           </Animated.View>
         </ScrollView>
       </SafeAreaView>

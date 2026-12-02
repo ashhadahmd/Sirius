@@ -26,7 +26,7 @@
 - 📴 **Works Offline**: Your last synced data is always available, even without a connection.
 - 🔄 **Update Notifications**: Sirius tells you when a new release is out on GitHub.
 
-> **Privacy:** Your password and portal data never leave your phone; everything is read from the portal on-device. Sirius shows a banner ad from Google AdMob on Home, which is served by Google.
+> **Privacy:** Your password and portal data never leave your phone; everything is read from the portal on-device.
 
 ## 🛠️ Technology Stack
 
@@ -36,7 +36,6 @@ Sirius relies on modern, cross-platform technologies to deliver a near-native ex
 - **State Management**: Zustand (Persisted locally)
 - **Styling Engine**: NativeWind (Tailwind CSS for React Native)
 - **Portal Layer**: React Native WebView (Microsoft sign-in and portal requests), node-html-parser, React Native Cookie Manager, Expo SecureStore
-- **Ads**: Google Mobile Ads (AdMob)
 - **Animations**: React Native Reanimated
 
 ## 🚀 Getting Started
@@ -60,8 +59,6 @@ If you want to contribute, audit the code, or build it yourself:
    ```bash
    npm install
    ```
-
-   Optionally copy `.env.example` to `.env.local` to use your own AdMob IDs; without it, Google's test ads are shown.
 
 3. **Build and install a development client** (once, or whenever native dependencies change)
    ```bash
