@@ -1,58 +1,36 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { UserProfile } from '../services/portalService';
+import { UserProfile } from '../services/portal/types';
 
 interface AuthState {
   isAuthenticated: boolean;
-  rememberMe: boolean;
-  regNo: string | null;
-  password: string | null;
+  email: string | null;
   profile: UserProfile | null;
-  loginState: (regNo: string, password: string, profile: UserProfile, rememberMe: boolean) => void;
-  setProfile: (profile: UserProfile) => void;
-  logoutState: () => void;
+  setSignedIn: (email: string) => void;
+  setProfile: (profile: UserProfile | null) => void;
+  markSignedOut: () => void;
+  /** Explicit sign-out: forget everything. */
+  reset: () => void;
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       isAuthenticated: false,
-      rememberMe: false,
-      regNo: null,
-      password: null,
+      email: null,
       profile: null,
-      loginState: (regNo, password, profile, rememberMe) => set({
-        isAuthenticated: true,
-        rememberMe,
-        regNo,
-        password,
-        profile
-      }),
+      setSignedIn: (email) => set({ isAuthenticated: true, email }),
       setProfile: (profile) => set({ profile }),
-      logoutState: () => set({
-        isAuthenticated: false,
-        rememberMe: false,
-        regNo: null,
-        password: null,
-        profile: null
-      }),
+      markSignedOut: () => set({ isAuthenticated: false }),
+      reset: () => set({ isAuthenticated: false, email: null, profile: null }),
     }),
     {
       name: 'auth-storage',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => {
-        if (!state.rememberMe) {
-          return {
-            isAuthenticated: false,
-            rememberMe: false,
-            regNo: null,
-            password: null,
-            profile: null
-          };
-        }
-        return state;
-      },
-    }
-  )
+      version: 1,
+      migrate: () => ({ isAuthenticated: false, email: null, profile: null }),
+      partialize: ({ isAuthenticated, email, profile }) => ({ isAuthenticated, email, profile }),
+    },
+  ),
 );

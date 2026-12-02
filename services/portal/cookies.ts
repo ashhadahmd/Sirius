@@ -1,0 +1,81 @@
+import CookieManager, { Cookie } from '@preeternal/react-native-cookie-manager';
+import * as SecureStore from 'expo-secure-store';
+import { LOGIN_STATE_COOKIE, PORTAL_ORIGIN } from './config';
+
+const WEBVIEW_STORE = { iosCookieStore: 'webKit' } as const; // Android ignores this: one shared store.
+const SESSION_KEY = 'portal_session';
+const CHUNK_SIZE = 1800;
+
+async function getPortalCookies(): Promise<Cookie[]> {
+  return [...(await CookieManager.getAsArray(PORTAL_ORIGIN, WEBVIEW_STORE))];
+}
+
+async function setPortalCookies(cookies: Cookie[]): Promise<void> {
+  for (const cookie of cookies) {
+    await CookieManager.set(
+      PORTAL_ORIGIN,
+      {
+        name: cookie.name,
+        value: cookie.value,
+        path: cookie.path || '/',
+        domain: cookie.domain,
+        expires: cookie.expires,
+        secure: true,
+        httpOnly: true,
+        sameSite: cookie.sameSite ?? 'none',
+      },
+      WEBVIEW_STORE,
+    ).catch(() => false);
+  }
+}
+
+export async function captureWebViewSession(): Promise<void> {
+  const cookies = (await getPortalCookies()).filter((c) => c.name !== LOGIN_STATE_COOKIE);
+  if (cookies.length > 0) await saveSession(cookies);
+}
+
+export async function restoreSession(): Promise<boolean> {
+  const cookies = await loadSession();
+  if (!cookies?.length) return false;
+  await setPortalCookies(cookies);
+  return true;
+}
+
+export async function clearAllCookies(): Promise<void> {
+  await CookieManager.clearAllStores().catch(() => {});
+  await deleteSession();
+}
+
+async function saveSession(cookies: Cookie[]): Promise<void> {
+  await deleteSession();
+  const json = JSON.stringify(cookies);
+  const chunks = Math.ceil(json.length / CHUNK_SIZE);
+  for (let i = 0; i < chunks; i++) {
+    await SecureStore.setItemAsync(`${SESSION_KEY}_${i}`, json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
+  }
+  await SecureStore.setItemAsync(`${SESSION_KEY}_count`, String(chunks));
+}
+
+async function loadSession(): Promise<Cookie[] | null> {
+  const count = parseInt((await SecureStore.getItemAsync(`${SESSION_KEY}_count`)) ?? '', 10);
+  if (!count) return null;
+  let json = '';
+  for (let i = 0; i < count; i++) {
+    const chunk = await SecureStore.getItemAsync(`${SESSION_KEY}_${i}`);
+    if (chunk == null) return null;
+    json += chunk;
+  }
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+async function deleteSession(): Promise<void> {
+  const count = parseInt((await SecureStore.getItemAsync(`${SESSION_KEY}_count`)) ?? '', 10) || 0;
+  for (let i = 0; i < count; i++) {
+    await SecureStore.deleteItemAsync(`${SESSION_KEY}_${i}`);
+  }
+  await SecureStore.deleteItemAsync(`${SESSION_KEY}_count`);
+}

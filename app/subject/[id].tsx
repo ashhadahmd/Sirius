@@ -1,140 +1,128 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React from 'react';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router } from 'expo-router';
-import { portalService, SubjectDetail } from '../../services/portalService';
+import { useLocalSearchParams } from 'expo-router';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
+import { TriangleAlert } from 'lucide-react-native';
+import type { SubjectDetail } from '../../services/portal/types';
 import { useAttendanceStore } from '../../store/useAttendanceStore';
+import { useSubjectDetails } from '../../store/selectors';
 import { AttendanceRow } from '../../components/AttendanceRow';
-import { ArrowLeft } from 'lucide-react-native';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
+import { AttendanceStats } from '../../components/AttendanceStats';
+import { ScreenHeader } from '../../components/ui/ScreenHeader';
+import { SiriusLoader } from '../../components/ui/SiriusLoader';
+import { StatusPill } from '../../components/ui/StatusPill';
+import { SurfaceCard } from '../../components/ui/SurfaceCard';
+import { attendanceTone, ThresholdBar, toneColor } from '../../components/ui/ThresholdBar';
+import { ATTENDANCE_THRESHOLD, attendanceStatus, recoveryBanner, STATUS_META } from '../../utils/attendance';
+import { formatPercent } from '../../utils/format';
+import { FADE_ENTER, staggeredEnter } from '../../theme/motion';
+import { useAfterTransition } from '../../utils/useAfterTransition';
+import { useTheme } from '../../theme/useTheme';
+
+const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
 export default function SubjectDetailScreen() {
   const { id } = useLocalSearchParams();
-  const { data: attendance, subjectDetails, setSubjectDetail, syncing } = useAttendanceStore();
-  const [localLoading, setLocalLoading] = useState(false);
-
+  const { colors } = useTheme();
+  const syncing = useAttendanceStore((s) => s.syncing);
+  const subjectDetails = useSubjectDetails();
+  const showLog = useAfterTransition();
   const detail: SubjectDetail | undefined = typeof id === 'string' ? subjectDetails[id] : undefined;
-  const subject = attendance?.subjects.find((s: any) => s.id === id);
+  const subject = detail?.subject;
 
-  useEffect(() => {
-    if (subject && !detail && !syncing) {
-      fetchDetailFallback();
-    }
-  }, [id, subject?.id, detail, syncing]);
-
-  const fetchDetailFallback = async () => {
-    if (!subject) return;
-    setLocalLoading(true);
-    try {
-      const data = await portalService.getSubjectDetail(subject);
-      setSubjectDetail(subject.id, data);
-    } catch (e) {
-      
-    } finally {
-      setLocalLoading(false);
-    }
-  };
-
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    if (detail) {
-      progress.value = withTiming(detail.subject.percentage, {
-        duration: 1000,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
-  }, [detail]);
-
-  const progressStyle = useAnimatedStyle(() => {
-    return {
-      width: `${progress.value}%`,
-    };
-  });
-
-  const getColor = (percent: number, total: number) => {
-    if (total === 0) return 'bg-gray-300';
-    if (percent > 75) return 'bg-green-500';
-    if (percent > 70) return 'bg-yellow-500';
-    return 'bg-red-500';
-  };
+  const status = subject ? attendanceStatus(subject.present, subject.totalClasses) : 'none';
+  const tone = subject ? attendanceTone(subject.present, subject.totalClasses) : 'none';
+  const marked = !!subject && subject.totalClasses > 0;
+  const badge = status === 'short' ? 'Short of Attendance' : STATUS_META[status].label;
+  const banner = subject ? recoveryBanner(subject.present, subject.totalClasses) : null;
+  const meta = subject
+    ? [subject.teacher, subject.section && `Sec ${subject.section}`, subject.creditHours != null && `${subject.creditHours} Cr`].filter(Boolean).join(' · ')
+    : '';
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      <View className="px-4 py-4 flex-row items-center border-b border-gray-100 bg-white shadow-sm z-10">
-        <TouchableOpacity onPress={() => router.back()} className="p-2 mr-3 bg-gray-50 rounded-full">
-          <ArrowLeft size={24} color="#374151" />
-        </TouchableOpacity>
-        <Text className="text-xl font-bold text-gray-900 flex-1 truncate" numberOfLines={1}>
-          {detail?.subject.name || 'Loading...'}
-        </Text>
-      </View>
+    <LayoutAnimationConfig skipEntering>
+      <SafeAreaView className="flex-1 bg-canvas">
+        <ScreenHeader variant="back" eyebrow={subject?.courseCode} title={subject?.name ?? 'Course'} />
 
-      <ScrollView 
-        contentContainerStyle={{ padding: 20, paddingBottom: 32 }} 
-        showsVerticalScrollIndicator={false}
-      >
-        {(localLoading || (syncing && !detail)) && !detail ? (
-          <View className="items-center justify-center py-20">
-            <ActivityIndicator size="large" color="#147A5C" />
-            <Text className="text-gray-500 mt-4 text-sm">Syncing details...</Text>
-          </View>
-        ) : detail ? (
-          <>
-            <View className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 mb-6">
-              <Text className="text-lg font-bold text-gray-800 mb-1">{detail.subject.teacher}</Text>
-              <Text className="text-sm text-gray-500 mb-6">3 Credit Hours</Text>
-
-              <View className="flex-row justify-between mb-2">
-                <Text className="text-gray-600 font-medium h-5">Attendance Percentage</Text>
-                <Text className="text-gray-900 font-bold h-5">{detail.subject.percentage}%</Text>
-              </View>
-
-              {detail.subject.totalClasses > 0 && detail.subject.percentage <= 70 && (
-                <Text className="text-red-500 text-[10px] font-bold uppercase mb-2 text-right">Short of Attendance</Text>
-              )}
-              
-              <View className="h-3 w-full bg-gray-200 rounded-full overflow-hidden">
-                <Animated.View 
-                  className={`h-full rounded-full ${getColor(detail.subject.percentage, detail.subject.totalClasses)}`} 
-                  style={progressStyle} 
-                />
-              </View>
-
-              <View className="flex-row justify-between mt-6 pt-4 border-t border-gray-100">
-                 <View className="items-center">
-                    <Text className="text-gray-500 text-xs uppercase tracking-wider mb-1">Total</Text>
-                    <Text className="font-bold text-xl text-gray-800">{detail.subject.totalClasses}</Text>
-                 </View>
-                 <View className="items-center">
-                    <Text className="text-gray-500 text-xs uppercase tracking-wider mb-1">Present</Text>
-                    <Text className="font-bold text-xl text-green-600">{detail.subject.present}</Text>
-                 </View>
-                 <View className="items-center">
-                    <Text className="text-gray-500 text-xs uppercase tracking-wider mb-1">Absent</Text>
-                    <Text className="font-bold text-xl text-red-600">{detail.subject.absent}</Text>
-                 </View>
-              </View>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+          {syncing && !detail ? (
+            <View className="items-center justify-center py-20">
+              <SiriusLoader size={56} />
+              <Text className="text-muted mt-4 text-sm">Syncing details…</Text>
             </View>
+          ) : detail && subject ? (
+            <>
+              <Animated.View entering={staggeredEnter(0)} className="mb-6">
+                <SurfaceCard glow className="p-5">
+                  {meta ? (
+                    <Text className="text-muted text-sm mb-3" numberOfLines={1}>
+                      {meta}
+                    </Text>
+                  ) : null}
+                  <View className="flex-row items-end justify-between mb-2">
+                    <View>
+                      <Text className="text-5xl font-bold tracking-tight" style={[TABULAR, { color: marked ? toneColor(tone, colors) : colors.subtle }]}>
+                        {marked ? `${formatPercent(subject.percentage)}%` : '--'}
+                      </Text>
+                      <View className="mt-2">
+                        <StatusPill label={badge} tone={STATUS_META[status].tone} />
+                      </View>
+                    </View>
+                    <Text className="text-subtle text-xs mb-1">{ATTENDANCE_THRESHOLD}% required</Text>
+                  </View>
+                  <ThresholdBar percentage={marked ? subject.percentage : null} tone={tone} height={8} />
 
-            <Text className="text-lg font-bold text-gray-900 mb-4 ml-1">Lecture Log</Text>
-            
-            {detail.lectures.length > 0 ? (
-              detail.lectures.map((record, index) => (
-                <AttendanceRow key={index} record={record} />
-              ))
-            ) : (
-              <View className="bg-white p-8 rounded-2xl border border-gray-100 items-center justify-center">
-                <Text className="text-gray-500">No lecture records found</Text>
-              </View>
-            )}
-          </>
-        ) : (
-           <View className="items-center py-10">
-             <Text className="text-gray-500">Subject data not available.</Text>
-           </View>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+                  {banner ? (
+                    <View
+                      className={`flex-row items-center mt-4 px-3.5 py-3 ${status === 'short' ? 'bg-danger/10' : 'bg-warn-soft'}`}
+                      style={{ borderRadius: 14, borderCurve: 'continuous' }}
+                      accessible
+                      accessibilityLabel={banner}
+                    >
+                      <TriangleAlert size={16} color={status === 'short' ? colors.danger : colors.warn} strokeWidth={2.25} />
+                      <Text className={`flex-1 ml-2.5 text-[13px] font-medium leading-[18px] ${status === 'short' ? 'text-danger' : 'text-warn'}`}>{banner}</Text>
+                    </View>
+                  ) : null}
+
+                  <View className="h-px bg-border my-4" />
+                  <AttendanceStats total={subject.totalClasses} present={subject.present} absent={subject.absent} lateReg={subject.lateReg} size="lg" />
+                </SurfaceCard>
+              </Animated.View>
+
+              <Animated.View entering={staggeredEnter(1)}>
+                <View className="flex-row items-baseline justify-between px-1 mb-2">
+                  <Text className="text-subtle text-xs font-semibold uppercase tracking-wider">Lecture log</Text>
+                  <Text className="text-subtle text-xs" style={TABULAR}>
+                    {detail.lectures.length} {detail.lectures.length === 1 ? 'class' : 'classes'}
+                  </Text>
+                </View>
+
+                {showLog ? (
+                  <Animated.View entering={FADE_ENTER}>
+                    <SurfaceCard>
+                      {detail.lectures.length > 0 ? (
+                        detail.lectures.map((record, index) => (
+                          <View key={`${record.date}-${record.classNumber ?? index}`}>
+                            {index > 0 && <View className="h-px bg-border ml-[60px]" />}
+                            <AttendanceRow record={record} />
+                          </View>
+                        ))
+                      ) : (
+                        <Text className="text-muted text-center p-6">No lectures recorded yet.</Text>
+                      )}
+                    </SurfaceCard>
+                  </Animated.View>
+                ) : null}
+              </Animated.View>
+            </>
+          ) : (
+            <SurfaceCard className="p-6 items-center">
+              <Text className="text-muted text-center">This course's details aren't available yet.</Text>
+            </SurfaceCard>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </LayoutAnimationConfig>
   );
 }

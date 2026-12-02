@@ -1,49 +1,55 @@
 {
-  "name": "MarkD",
+  "name": "sirius",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "ios": "expo run:ios",
-    "web": "expo start --web"
+    "ios": "expo run:ios"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~55.0.6",
+    "@expo/metro-runtime": "~58.0.17",
+    "@preeternal/react-native-cookie-manager": "^7.0.0",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@react-navigation/material-top-tabs": "^7.4.18",
-    "axios": "^1.13.6",
-    "expo": "~55.0.5",
-    "expo-constants": "~55.0.7",
-    "expo-device": "~55.0.9",
-    "expo-haptics": "~55.0.8",
-    "expo-linking": "~55.0.7",
-    "expo-router": "~55.0.5",
-    "expo-status-bar": "~55.0.4",
-    "lucide-react-native": "^0.577.0",
-    "murmurhash3js": "^3.0.1",
-    "nativewind": "^4.0.1",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "react-native": "0.83.2",
-    "react-native-cheerio": "^1.0.0-rc.4",
-    "react-native-pager-view": "^8.0.0",
-    "react-native-reanimated": "4.2.1",
-    "react-native-safe-area-context": "~5.6.2",
-    "react-native-screens": "~4.23.0",
-    "react-native-svg": "15.15.3",
-    "react-native-web": "^0.21.0",
-    "react-native-worklets": "0.7.2",
-    "tailwindcss": "3.3.2",
-    "tough-cookie": "^6.0.0",
-    "zustand": "^5.0.11"
+    "expo": "^58.1.0",
+    "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.22",
+    "expo-file-system": "~58.0.15",
+    "expo-haptics": "~58.0.8",
+    "expo-linking": "~58.0.17",
+    "expo-local-authentication": "~58.0.3",
+    "expo-router": "~58.0.33",
+    "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.5",
+    "lottie-react-native": "~7.5.0",
+    "lucide-react-native": "^1.84.0",
+    "nativewind": "^4.2.7",
+    "node-html-parser": "^9.0.7",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-google-mobile-ads": "^17.4.0",
+    "react-native-pager-view": "9.0.7",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-svg": "15.16.0",
+    "react-native-webview": "14.0.1",
+    "react-native-worklets": "0.13.0",
+    "tailwindcss": "^3.4.19",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.0",
-    "@babel/plugin-proposal-export-namespace-from": "^7.18.9",
-    "@types/react": "~19.2.2",
-    "babel-preset-expo": "^55.0.10",
-    "typescript": "~5.9.2"
+    "@babel/core": "^7.29.16",
+    "@types/react": "~19.3.0",
+    "babel-preset-expo": "~58.0.0",
+    "typescript": "~6.0.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.1"
+    }
+  }
 }

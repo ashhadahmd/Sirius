@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AttendanceData, Subject, SubjectDetail } from '../services/portalService';
+import { AttendanceData, Subject, SubjectDetail } from '../services/portal/types';
 
 interface AttendanceState {
   data: AttendanceData | null;
@@ -12,6 +12,7 @@ interface AttendanceState {
   syncProgress: { current: number; total: number } | null;
   error: string | null;
   setAttendanceData: (data: AttendanceData) => void;
+  replaceAll: (data: AttendanceData, subjectDetails: Record<string, SubjectDetail>) => void;
   initAttendance: () => void;
   addSubject: (subject: Subject) => void;
   finaliseAttendance: () => void;
@@ -35,17 +36,17 @@ export const useAttendanceStore = create<AttendanceState>()(
       syncProgress: null,
       error: null,
       setAttendanceData: (data) => set((state) => {
-        const hasLegacyIds = data.subjects.some(s => !s.id.includes('-'));
-        if (hasLegacyIds) return { data, subjectDetails: {} };
-        return { data };
+        const ids = new Set(data.subjects.map((s) => s.id));
+        const subjectDetails = Object.fromEntries(Object.entries(state.subjectDetails).filter(([id]) => ids.has(id)));
+        return { data, subjectDetails };
       }),
+      replaceAll: (data, subjectDetails) => set({ data, subjectDetails }),
       initAttendance: () => set({ data: { overallPercentage: 0, subjects: [] } }),
       addSubject: (subject) => set((state) => {
         let subjects = [];
         if (state.data) {
           const exists = state.data.subjects.some(s => s.id === subject.id);
           if (exists) {
-            // Update in place so UI doesn't jump
             subjects = state.data.subjects.map(s => s.id === subject.id ? subject : s);
           } else {
             subjects = [...state.data.subjects, subject];
@@ -61,19 +62,13 @@ export const useAttendanceStore = create<AttendanceState>()(
           : 0;
         return { data: { overallPercentage, subjects } };
       }),
-      finaliseAttendance: () => {},  // all subjects are already in via addSubject
+      finaliseAttendance: () => {},
       setSubjectDetail: (id, detail) => set((state) => {
-        const newData = state.data ? {
-          ...state.data,
-          subjects: state.data.subjects.map(s => 
-            s.id === id ? { ...s, teacher: detail.subject.teacher } : s
-          )
-        } : state.data;
-        
-        return {
-          data: newData,
-          subjectDetails: { ...state.subjectDetails, [id]: detail }
-        };
+        const provided = Object.fromEntries(Object.entries(detail.subject).filter(([, v]) => v !== undefined && v !== '')) as Partial<Subject>;
+        const data = state.data
+          ? { ...state.data, subjects: state.data.subjects.map((s) => (s.id === id ? { ...s, ...provided, id: s.id } : s)) }
+          : state.data;
+        return { data, subjectDetails: { ...state.subjectDetails, [id]: detail } };
       }),
       setLoading: (loading) => set({ loading }),
       setSyncing: (syncing) => set({ syncing }),
@@ -85,6 +80,9 @@ export const useAttendanceStore = create<AttendanceState>()(
     {
       name: 'attendance-storage',
       storage: createJSONStorage(() => AsyncStorage),
+      version: 1,
+      migrate: () => ({ data: null, subjectDetails: {} }),
+      partialize: ({ data, subjectDetails }) => ({ data, subjectDetails }),
     }
   )
 );

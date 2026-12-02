@@ -1,80 +1,68 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { View } from 'react-native';
+import { Redirect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/useAuthStore';
-import { portalService } from '../services/portalService';
-import { sessionService } from '../services/sessionService';
+import { waitForAllStores } from '../store/hydration';
+import * as SplashScreen from 'expo-splash-screen';
+import { restoreSavedSession } from '../services/portal/auth';
+import Animated from 'react-native-reanimated';
+import { FADE_ENTER } from '../theme/motion';
+import { AmbientGlow } from '../components/ui/AmbientGlow';
+import { SiriusLoader } from '../components/ui/SiriusLoader';
+
+// Keys left behind by the edusmartz-era login.
+const LEGACY_KEYS = ['ssuet_cookie_jar', 'remember_me'];
+
+type Destination = 'tabs' | 'login';
+
+async function bootstrap(): Promise<Destination> {
+  AsyncStorage.multiRemove(LEGACY_KEYS).catch(() => {});
+  await waitForAllStores();
+  if (!useAuthStore.getState().isAuthenticated) return 'login';
+  await restoreSavedSession();
+  return 'tabs';
+}
+
+const SPLASH_FAILSAFE_MS = 4000;
+const hideSplash = () => SplashScreen.hideAsync().catch(() => {});
+
+const STATUS_DELAY_MS = 500;
 
 export default function Index() {
-  const { isAuthenticated, rememberMe, regNo, password, loginState } = useAuthStore();
-  const [checking, setChecking] = useState(true);
-  const [updateRequired, setUpdateRequired] = useState(false);
+  const [destination, setDestination] = useState<Destination | null>(null);
+  const [showStatus, setShowStatus] = useState(false);
 
   useEffect(() => {
-    bootstrap();
+    bootstrap().then(setDestination);
+    const timer = setTimeout(() => setShowStatus(true), STATUS_DELAY_MS);
+    const failsafe = setTimeout(hideSplash, SPLASH_FAILSAFE_MS);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(failsafe);
+    };
   }, []);
 
-  const bootstrap = async () => {
-    try {
-      // Always check for updates first
-      const { isLatest, latestVersion } = await portalService.checkLatestVersion();
-      if (!isLatest) {
-        // Redirect to login which will display the update screen
-        setUpdateRequired(true);
-        setChecking(false);
-        return;
-      }
+  useEffect(() => {
+    if (destination) requestAnimationFrame(() => hideSplash());
+  }, [destination]);
 
-      // If rememberMe is on and we have credentials, try to auto-login
-      if (rememberMe && regNo && password) {
-        const valid = await portalService.isSessionValid();
-        if (valid) {
-          // Session still alive — go straight to the app
-          setChecking(false);
-          router.replace('/(tabs)/attendance');
-          return;
-        }
-        // Cookie expired — silently renew
-        const renewed = await portalService.tryRenewSession();
-        if (renewed) {
-          const profile = await portalService.getProfile();
-          loginState(regNo, password, profile, true);
-          setChecking(false);
-          router.replace('/(tabs)/attendance');
-          return;
-        }
-      }
-    } catch (e) {
-      // Network error — fall through to login
-    }
+  if (destination === 'tabs') return <Redirect href="/home" />;
+  if (destination === 'login') return <Redirect href="/(auth)/login" />;
 
-    // Not remembered or session expired/invalid
-    await sessionService.clearIfNotPersistent();
-    setChecking(false);
-  };
-
-  if (checking) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
-        {/* App logo */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 48 }}>
-          <Text style={{ fontSize: 42, fontWeight: '800', color: '#147A5C' }}>MarkD</Text>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#147A5C', marginTop: 16, marginLeft: 3 }} />
-        </View>
-        <ActivityIndicator size="large" color="#147A5C" />
-        <Text style={{ color: '#111827', fontWeight: '600', fontSize: 16, marginTop: 16 }}>
-          {rememberMe ? 'Signing you in...' : 'Loading...'}
-        </Text>
-        <Text style={{ color: '#9CA3AF', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
-          {rememberMe ? 'Restoring your session' : 'Checking for updates'}
-        </Text>
+  return (
+    <View className="flex-1 bg-canvas items-center justify-center overflow-hidden px-10">
+      <AmbientGlow center={{ x: 0.5, y: 0.42 }} radius={0.6} />
+      <Animated.View entering={FADE_ENTER} className="items-center" accessible accessibilityLabel="Sirius, loading">
+        <SiriusLoader size={88} />
+      </Animated.View>
+      <View className="h-20 items-center justify-end">
+        {showStatus && (
+          <Animated.Text entering={FADE_ENTER} className="text-muted text-sm">
+            Restoring your session
+          </Animated.Text>
+        )}
       </View>
-    );
-  }
-
-  if (isAuthenticated && !updateRequired) {
-    return <Redirect href="/(tabs)/attendance" />;
-  }
-
-  return <Redirect href="/(auth)/login" />;
+    </View>
+  );
 }

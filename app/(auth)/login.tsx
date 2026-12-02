@@ -1,243 +1,325 @@
-import * as React from 'react';
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Linking } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Redirect } from 'expo-router';
-import { portalService } from '../../services/portalService';
-import { sessionService } from '../../services/sessionService';
+import Animated from 'react-native-reanimated';
+import { AlertCircle, ArrowRight, Download, ShieldCheck, X } from 'lucide-react-native';
+import { finishSignIn, normalizeEmail, SignInStep } from '../../services/portal/auth';
+import { UNIVERSITY_EMAIL_DOMAIN } from '../../services/portal/config';
+import { PortalError } from '../../services/portal/errors';
+import { checkLatestVersion, CURRENT_VERSION, RELEASES_PAGE_URL } from '../../services/updateService';
 import { useAuthStore } from '../../store/useAuthStore';
-import { Eye, EyeOff, User, Lock, ArrowRight, ShieldCheck, DownloadCloud, CheckSquare, Square } from 'lucide-react-native';
+import { MicrosoftSignInWebView, SignInBrowserBar, type SignInBrowserBarHandle } from '../../components/MicrosoftSignInWebView';
+import { AmbientGlow } from '../../components/ui/AmbientGlow';
+import { CrossfadeText } from '../../components/ui/CrossfadeText';
+import { MicrosoftLogo } from '../../components/ui/MicrosoftLogo';
+import { PressableScale } from '../../components/ui/PressableScale';
+import { SiriusLoader } from '../../components/ui/SiriusLoader';
+import { SiriusLogo } from '../../components/ui/SiriusLogo';
+import { SurfaceCard } from '../../components/ui/SurfaceCard';
+import { FADE_ENTER, FADE_EXIT, LAYOUT_TRANSITION } from '../../theme/motion';
+import { useTheme } from '../../theme/useTheme';
 
-const AuthInput = React.memo(({ 
-  label, 
-  value, 
-  onChangeText, 
-  placeholder, 
-  icon: Icon, 
-  secureTextEntry,
-  rightElement,
-  editable,
-  textContentType,
-  autoComplete,
-}: any) => (
-  <View className="mb-5">
-    <Text className="text-gray-900 font-bold mb-2 ml-1">{label}</Text>
-    <View className="flex-row items-center bg-gray-50 border border-gray-100 rounded-2xl px-4 h-16 shadow-sm">
-      <Icon size={20} color="#9CA3AF" style={{ marginRight: 12 }} />
-      <TextInput
-        className="flex-1 text-gray-900 font-semibold text-base"
-        placeholder={placeholder}
-        placeholderTextColor="#9CA3AF"
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={secureTextEntry}
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        editable={editable}
-        textContentType={textContentType}
-        autoComplete={autoComplete}
-      />
-      {rightElement}
-    </View>
-  </View>
-));
+type Phase = 'idle' | 'starting' | 'microsoft' | 'finishing';
+type LoginView = 'update' | 'reconnect' | 'fresh';
+
+const SQUIRCLE = { borderCurve: 'continuous' } as const;
+
+const SHEET_EDGES = Platform.OS === 'ios' ? (['bottom'] as const) : (['top', 'bottom'] as const);
+
+function useKeyboardVisible(): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setVisible(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return visible;
+}
+
+/** "2023f-bcs-023@ssuet.edu.pk" -> "2023F-BCS-023" */
+function usernameOf(email: string): string {
+  return email.split('@')[0].toUpperCase();
+}
+
+const DOMAIN_SUFFIX = `@${UNIVERSITY_EMAIL_DOMAIN}`;
+function rollNumberInput(text: string): string {
+  return text.split('@')[0].replace(/\s+/g, '');
+}
 
 export default function LoginScreen() {
-  const [regNo, setRegNo] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const { isAuthenticated, email: savedEmail, setSignedIn } = useAuthStore();
+  const { colors } = useTheme();
+  const [input, setInput] = useState('');
+  const [useDifferentAccount, setUseDifferentAccount] = useState(false);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [updateRequired, setUpdateRequired] = useState(false);
-  const [latestVersionStr, setLatestVersionStr] = useState('');
-  
-  const { loginState, isAuthenticated } = useAuthStore();
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const browserBar = useRef<SignInBrowserBarHandle>(null);
+  const keyboardVisible = useKeyboardVisible();
 
   useEffect(() => {
-    // Lightweight check for update banner only — no blocking
-    portalService.checkLatestVersion()
-      .then(({ isLatest, latestVersion }) => {
-        if (!isLatest) {
-          setUpdateRequired(true);
-          setLatestVersionStr(latestVersion);
-        }
-      })
-      .catch(() => {});
+    checkLatestVersion().then(({ isLatest, latestVersion: latest }) => {
+      if (!isLatest) setLatestVersion(latest);
+    });
   }, []);
-
-  const togglePassword = useCallback(() => {
-    setShowPassword(prev => !prev);
-  }, []);
-
-  const rightElement = useMemo(() => (
-    <TouchableOpacity 
-      onPress={togglePassword} 
-      className="p-2"
-      disabled={loading}
-    >
-      {showPassword ? <EyeOff size={20} color="#9CA3AF" /> : <Eye size={20} color="#9CA3AF" />}
-    </TouchableOpacity>
-  ), [showPassword, loading, togglePassword]);
 
   if (isAuthenticated) {
-    return <Redirect href="/(tabs)/attendance" />;
+    return <Redirect href="/home" />;
   }
 
-  const handleUpdate = () => {
-    Linking.openURL('https://github.com/ashhadahmd/MarkD./releases/latest');
+  const busy = phase !== 'idle';
+  const view: LoginView = latestVersion ? 'update' : savedEmail && !useDifferentAccount ? 'reconnect' : 'fresh';
+
+  const closeWebView = (message = '') => {
+    setPendingEmail(null);
+    setPhase('idle');
+    setError(message);
   };
 
-  const handleLogin = async () => {
-    if (!regNo || !password) {
-      setError('Please enter your credentials');
+  const startSignIn = (raw: string) => {
+    const email = normalizeEmail(raw.includes('@') ? raw : `${raw.trim()}${DOMAIN_SUFFIX}`);
+    if (!raw.trim() || !email) {
+      setError('Enter your roll number.');
       return;
     }
-    
     setError('');
-    setLoading(true);
-    
+    setPhase('starting');
+    setPendingEmail(email);
+  };
+
+  const handleStepChange = (step: SignInStep) => {
+    if (step.kind === 'microsoft') setPhase('microsoft');
+    else if (step.kind === 'callback' || step.kind === 'signed-in') setPhase('finishing');
+  };
+
+  const handleSignedIn = async () => {
+    setPhase('finishing');
     try {
-      const success = await portalService.login(regNo, password);
-      
-      if (success) {
-        const profile = await portalService.getProfile();
-        await sessionService.setRememberMe(rememberMe);
-        loginState(regNo, password, profile, rememberMe);
-        router.replace('/(tabs)/attendance');
-      } else {
-        setError('Incorrect registration number or password');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Login failed. Please check your credentials.');
-    } finally {
-      setLoading(false);
+      await finishSignIn();
+      setSignedIn(pendingEmail!);
+      setPendingEmail(null);
+      router.replace('/home');
+    } catch (err) {
+      closeWebView(err instanceof PortalError ? err.message : 'Sign-in failed. Please try again.');
     }
   };
 
+  const primaryCta = (label: string, onPress: () => void, icon: React.ReactNode = <MicrosoftLogo size={18} />) => (
+    <PressableScale
+      onPress={onPress}
+      disabled={busy}
+      accessibilityLabel={label}
+      style={busy ? { opacity: 0.7 } : undefined}
+    >
+      <View className="h-14 rounded-2xl bg-cta flex-row items-center justify-center" style={SQUIRCLE}>
+        {busy ? (
+          <ActivityIndicator size="small" color={colors.ctaFg} />
+        ) : (
+          <>
+            {icon}
+            <Text className="text-cta-foreground font-semibold text-base ml-2.5" numberOfLines={1}>
+              {label}
+            </Text>
+          </>
+        )}
+      </View>
+    </PressableScale>
+  );
+
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <StatusBar barStyle="dark-content" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-      >
-        <ScrollView 
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 28, paddingTop: 40, paddingBottom: 100 }}
+    <SafeAreaView className="flex-1 bg-canvas">
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View className="mb-12">
-            <View className="flex-row items-center mb-1">
-              <Text className="text-5xl font-extrabold text-[#147A5C]">MarkD</Text>
-              <View className="bg-[#147A5C] h-2 w-2 rounded-full mt-4 ml-1" />
+          <View className="flex-1 justify-center">
+            <View className="items-center mb-8" accessible accessibilityLabel="Sirius">
+              <SiriusLogo size={88} />
             </View>
-            <Text className="text-gray-400 text-lg font-medium tracking-tight">SSUET Attendance Portal</Text>
-          </View>
 
-          <View className="mb-8">
-            <Text className="text-3xl font-bold text-gray-900 mb-2">Sign In</Text>
-            <Text className="text-gray-500">Access your academic logs and profile</Text>
-          </View>
-
-          {updateRequired ? (
-            <View className="bg-orange-50 p-6 rounded-3xl border border-orange-100 items-center mb-8">
-              <View className="w-16 h-16 bg-orange-100 rounded-full items-center justify-center mb-4">
-                <DownloadCloud size={32} color="#EA580C" />
-              </View>
-              <Text className="text-xl font-bold text-gray-900 mb-2 text-center">Update Required</Text>
-              <Text className="text-gray-600 text-center mb-6 leading-relaxed">
-                You are using an outdated version of MarkD. Please update to version <Text className="font-bold">v{latestVersionStr}</Text> to continue using the app securely.
-              </Text>
-              <TouchableOpacity
-                className="w-full bg-[#EA580C] rounded-2xl h-14 flex-row justify-center items-center shadow-lg shadow-orange-500/30"
-                onPress={handleUpdate}
-                activeOpacity={0.8}
-              >
-                <Text className="text-white font-bold text-lg mr-2">Download Update</Text>
-                <ArrowRight size={20} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <>
+            <Animated.View layout={LAYOUT_TRANSITION}>
               {error ? (
-                <View className="bg-red-50 p-4 rounded-2xl border border-red-100 mb-6 flex-row items-center">
-                  <ShieldCheck size={20} color="#EF4444" className="mr-3" />
-                  <Text className="text-red-600 font-medium flex-1">{error}</Text>
-                </View>
+                <Animated.View
+                  entering={FADE_ENTER}
+                  exiting={FADE_EXIT}
+                  layout={LAYOUT_TRANSITION}
+                  className="flex-row items-center rounded-2xl border border-danger/20 bg-danger/10 px-4 py-3 mb-4"
+                  style={SQUIRCLE}
+                  accessibilityLiveRegion="polite"
+                >
+                  <AlertCircle size={18} color={colors.danger} />
+                  <Text className="text-danger font-medium flex-1 ml-3">{error}</Text>
+                </Animated.View>
               ) : null}
 
-              <View className="space-y-5">
-                <AuthInput
-                  label="Registration No."
-                  placeholder="e.g. 2030S-BCS-000"
-                  icon={User}
-                  value={regNo}
-                  onChangeText={setRegNo}
-                  editable={!loading}
-                  textContentType="username"
-                  autoComplete="username"
-                />
+              <Animated.View layout={LAYOUT_TRANSITION}>
+                {view === 'update' && (
+                  <Animated.View key="update" entering={FADE_ENTER} exiting={FADE_EXIT}>
+                    <SurfaceCard glow className="p-6">
+                      <View className="self-start flex-row items-center rounded-full bg-surface-2 border border-border px-3 py-1 mb-4">
+                        <Text className="text-muted text-xs font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+                          v{CURRENT_VERSION}
+                        </Text>
+                        <ArrowRight size={12} color={colors.muted} style={{ marginHorizontal: 6 }} />
+                        <Text className="text-foreground text-xs font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                          v{latestVersion}
+                        </Text>
+                      </View>
+                      <Text className="text-foreground text-xl font-bold mb-2">Update required</Text>
+                      <Text className="text-muted leading-relaxed mb-6">
+                        This version of Sirius is out of date. Download the latest release to keep using the app.
+                      </Text>
+                      {primaryCta('Download update', () => Linking.openURL(RELEASES_PAGE_URL), <Download size={18} color={colors.ctaFg} />)}
+                    </SurfaceCard>
+                  </Animated.View>
+                )}
 
-                <AuthInput
-                  label="Password"
-                  placeholder="Enter your password"
-                  icon={Lock}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  editable={!loading}
-                  rightElement={rightElement}
-                  textContentType="none"
-                  autoComplete="password"
-                  contextMenuHidden={true}
-                  isPassword={true}
-                />
+                {view === 'reconnect' && savedEmail && (
+                  <Animated.View key="reconnect" entering={FADE_ENTER} exiting={FADE_EXIT}>
+                    <SurfaceCard className="p-6">
+                      <View className="self-start rounded-full bg-warn-soft border border-warn/30 px-3 py-1 mb-4">
+                        <Text className="text-warn text-xs font-semibold">Session expired</Text>
+                      </View>
+                      <Text className="text-foreground text-xl font-bold mb-1">Welcome back</Text>
+                      <Text className="text-muted mb-6" numberOfLines={1}>
+                        {savedEmail}
+                      </Text>
+                      {primaryCta(`Continue as ${usernameOf(savedEmail)}`, () => startSignIn(savedEmail))}
+                    </SurfaceCard>
+                    <Pressable
+                      onPress={() => {
+                        setError('');
+                        setUseDifferentAccount(true);
+                      }}
+                      disabled={busy}
+                      accessibilityRole="button"
+                      className="self-center mt-5 px-3 py-2"
+                    >
+                      <Text className="text-muted font-medium">Use a different account</Text>
+                    </Pressable>
+                  </Animated.View>
+                )}
 
-                {/* Remember Me */}
-                <TouchableOpacity
-                  onPress={() => setRememberMe(v => !v)}
-                  className="flex-row items-center mb-6"
-                  activeOpacity={0.7}
-                  disabled={loading}
-                >
-                  {rememberMe
-                    ? <CheckSquare size={20} color="#147A5C" />
-                    : <Square size={20} color="#9CA3AF" />}
-                  <Text className="ml-2 text-gray-600 font-medium text-sm">Remember me</Text>
-                </TouchableOpacity>
+                {view === 'fresh' && (
+                  <Animated.View key="fresh" entering={FADE_ENTER} exiting={FADE_EXIT}>
+                    <Text className="text-foreground text-xl font-bold mb-1">Sign in to Sirius</Text>
+                    <Text className="text-muted mb-5">Use your SSUET Microsoft account.</Text>
 
-                <TouchableOpacity
-                  className={`w-full bg-[#147A5C] rounded-2xl h-16 flex-row justify-center items-center shadow-lg shadow-[#147A5C]/30 ${loading ? 'opacity-90' : ''}`}
-                  onPress={handleLogin}
-                  disabled={loading}
-                  activeOpacity={0.8}
-                >
-                  {loading ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <View className="flex-row items-center">
-                      <Text className="text-white text-center font-bold text-lg mr-2">Sign In</Text>
-                      <ArrowRight size={20} color="#FFFFFF" />
+                    <View className="h-14 rounded-2xl bg-surface-2 border border-border flex-row items-center mb-4" style={SQUIRCLE}>
+                      <TextInput
+                        className="flex-1 text-foreground text-base font-medium h-full pl-4 pr-2"
+                        placeholder="Roll Number"
+                        placeholderTextColor={colors.subtle}
+                        value={input}
+                        onChangeText={(text) => {
+                          setInput(rollNumberInput(text));
+                          if (error) setError('');
+                        }}
+                        onSubmitEditing={() => startSignIn(input)}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        spellCheck={false}
+                        editable={!busy}
+                        textContentType="username"
+                        autoComplete="username"
+                        returnKeyType="go"
+                        accessibilityLabel="Roll number"
+                        accessibilityHint={`${DOMAIN_SUFFIX} is added for you`}
+                      />
+                      <View className="w-px self-stretch bg-border my-3" />
+                      <Text className="text-muted text-[15px] font-medium px-3.5" importantForAccessibility="no" accessibilityElementsHidden>
+                        {DOMAIN_SUFFIX}
+                      </Text>
                     </View>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
 
-          <View className="flex-1 justify-end items-center py-20">
-            <Text className="text-gray-400 font-bold text-[10px] uppercase tracking-[3px] text-center">Free for Students • By a Student</Text>
-            <View className="flex-row items-center mt-3">
-              <View className="h-[0.5px] w-8 bg-gray-100" />
-              <Text className="text-gray-400 text-[10px] mx-3 font-semibold uppercase tracking-[2px]">MarkD. x SSUET</Text>
-              <View className="h-[0.5px] w-8 bg-gray-100" />
-            </View>
+                    {primaryCta('Continue with Microsoft', () => startSignIn(input))}
+
+                    {savedEmail && useDifferentAccount && (
+                      <Pressable
+                        onPress={() => {
+                          setError('');
+                          setUseDifferentAccount(false);
+                        }}
+                        disabled={busy}
+                        accessibilityRole="button"
+                        className="self-center mt-5 px-3 py-2"
+                      >
+                        <Text className="text-muted font-medium">Back to {usernameOf(savedEmail)}</Text>
+                      </Pressable>
+                    )}
+                  </Animated.View>
+                )}
+              </Animated.View>
+            </Animated.View>
           </View>
 
+          <View className="justify-end items-center pt-6" style={{ minHeight: 64 }}>
+            {!keyboardVisible && (
+              <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT} className="flex-row items-start justify-center px-2">
+                <ShieldCheck size={14} color={colors.subtle} style={{ marginTop: 2 }} />
+                <Text className="text-subtle text-xs ml-1.5 text-center leading-5 flex-shrink">
+                  Authenticates directly with Microsoft. Your password is never stored.
+                </Text>
+              </Animated.View>
+            )}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal visible={pendingEmail !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => closeWebView()}>
+        <SafeAreaView edges={SHEET_EDGES} className="flex-1 bg-surface">
+          <SignInBrowserBar
+            ref={browserBar}
+            trailing={
+              <Pressable
+                onPress={() => closeWebView()}
+                disabled={phase === 'finishing'}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel sign-in"
+                hitSlop={10}
+                className="w-11 h-11 items-center justify-center"
+              >
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            }
+          />
+          {pendingEmail ? (
+            <View className="flex-1">
+              <MicrosoftSignInWebView
+                email={pendingEmail}
+                onStepChange={handleStepChange}
+                onSignedIn={handleSignedIn}
+                onFailed={(message) => closeWebView(message)}
+                onPageLoadStart={(url) => browserBar.current?.start(url)}
+                onPageLoadEnd={() => browserBar.current?.finish()}
+              />
+              {phase !== 'microsoft' ? (
+                <Animated.View
+                  entering={FADE_ENTER}
+                  exiting={FADE_EXIT}
+                  className="absolute inset-0 bg-surface items-center justify-center overflow-hidden"
+                >
+                  <AmbientGlow center={{ x: 0.5, y: 0.45 }} radius={0.55} />
+                  <SiriusLoader size={72} />
+                  <View className="mt-5">
+                    <CrossfadeText
+                      text={phase === 'finishing' ? 'Signing you in…' : 'Opening Microsoft sign-in…'}
+                      className="text-foreground font-semibold text-base"
+                    />
+                  </View>
+                </Animated.View>
+              ) : null}
+            </View>
+          ) : null}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

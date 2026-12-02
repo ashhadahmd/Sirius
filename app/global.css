@@ -1,3 +1,54 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Sirius colour tokens. Most are space-separated RGB channels so Tailwind's opacity
+ * modifiers work (bg-primary/10). Mirrored for JS-only props in theme/tokens.ts:
+ * change a value in both places.
+ *
+ * Dark values are scoped to .dark:root to match darkMode: 'class'. NativeWind
+ * compiles them into light/dark variable pairs and picks one from its colorScheme,
+ * which useThemeStore sets (system / light / dark).
+ */
+@layer base {
+  :root {
+    --canvas: 246 246 244;
+    --surface: 255 255 255;
+    --surface-2: 238 238 235;
+    /* Full colour (not channels): it carries its own alpha. */
+    --border: rgba(0,0,0,0.08);
+    --foreground: 17 17 19;
+    --muted: 95 95 102;
+    --subtle: 118 118 127;
+    --primary: 107 78 255;
+    --primary-foreground: 255 255 255;
+    --primary-soft: 239 235 255;
+    --success: 21 128 61;
+    --warn: 180 83 9;
+    --warn-soft: 254 243 199;
+    --danger: 185 28 28;
+    --cta-bg: 17 17 19;
+    --cta-fg: 255 255 255;
+  }
+
+  .dark:root {
+    --canvas: 9 9 11;
+    --surface: 18 18 21;
+    --surface-2: 27 27 32;
+    /* Full colour (not channels): it carries its own alpha. */
+    --border: rgba(255,255,255,0.08);
+    --foreground: 244 244 245;
+    --muted: 161 161 170;
+    --subtle: 133 133 143;
+    --primary: 154 135 255;
+    --primary-foreground: 9 9 11;
+    --primary-soft: 29 26 51;
+    --success: 74 222 128;
+    --warn: 251 191 36;
+    --warn-soft: 42 34 16;
+    --danger: 248 113 113;
+    --cta-bg: 244 244 245;
+    --cta-fg: 9 9 11;
+  }
+}

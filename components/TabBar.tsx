@@ -1,71 +1,125 @@
-import React from 'react';
-import { View, TouchableOpacity } from 'react-native';
-import { Home, Clock, BookOpen, User, Info } from 'lucide-react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import Animated, { interpolate, Extrapolation, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { BookOpen, CalendarDays, House, User, type LucideIcon } from 'lucide-react-native';
+import { TABS, type TabKey } from '../screens/tabs';
+import { useTheme } from '../theme/useTheme';
 
-interface TabBarProps {
-  state: any;
-  descriptors: any;
-  navigation: any;
-}
+const ICONS: Record<TabKey, LucideIcon> = {
+  home: House,
+  timetable: CalendarDays,
+  courses: BookOpen,
+  profile: User,
+};
 
-export const TabBar = ({ state, descriptors, navigation }: TabBarProps) => {
-  const insets = useSafeAreaInsets();
+/** The dock's left/right margin (Tailwind left-8 / right-8). */
+const DOCK_MARGIN = 32;
+/** Gap between the dock edge and the gliding pill. */
+const INSET = 6;
+const BORDER = 1;
+const DOCK_RADIUS = 28;
+const PILL_RADIUS = DOCK_RADIUS - INSET;
+const ICON_SIZE = 22;
+
+const tabWidthFor = (dockWidth: number) => (dockWidth - INSET * 2 - BORDER * 2) / TABS.length;
+
+type Props = {
+  index: number;
+  /** Continuous page position from the pager, on the UI thread. */
+  position: SharedValue<number>;
+  onSelect: (index: number) => void;
+};
+
+function TabIcon({ i, position, Icon }: { i: number; position: SharedValue<number>; Icon: LucideIcon }) {
+  const { colors } = useTheme();
+  const activeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(position.value, [i - 0.5, i, i + 0.5], [0, 1, 0], Extrapolation.CLAMP),
+  }));
   return (
-    <View 
-      className="absolute left-6 right-6 bg-white rounded-full flex-row items-center justify-between px-6 py-4 shadow-xl border border-gray-100"
-      style={{ bottom: (insets.bottom > 0 ? insets.bottom : 24) }}
-    >
-      {state.routes.map((route: any, index: number) => {
-        const { options } = descriptors[route.key];
-        const isFocused = state.index === index;
-        
-        if (options.href === null || route.name === 'subject/[id]') {
-          return null;
-        }
-        
-        let icon;
-        const color = isFocused ? '#FFFFFF' : '#9CA3AF';
-        const size = 24;
-
-        if (route.name === 'attendance') {
-          icon = <Clock size={size} color={color} />;
-        } else if (route.name === 'subjects' || route.name === 'subject/[id]') {
-          icon = <BookOpen size={size} color={color} />;
-        } else if (route.name === 'profile') {
-          icon = <User size={size} color={color} />;
-        } else if (route.name === 'about') {
-          icon = <Info size={size} color={color} />;
-        } else {
-          icon = <Home size={size} color={color} />;
-        }
-
-        const onPress = () => {
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
-
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name);
-          }
-        };
-
-        return (
-          <TouchableOpacity
-            key={route.key}
-            accessibilityRole="button"
-            accessibilityState={isFocused ? { selected: true } : {}}
-            onPress={onPress}
-            className={`w-12 h-12 rounded-full items-center justify-center ${
-              isFocused ? 'bg-[#147A5C]' : 'bg-transparent'
-            }`}
-          >
-            {icon}
-          </TouchableOpacity>
-        );
-      })}
+    <View style={{ width: ICON_SIZE, height: ICON_SIZE }}>
+      <Icon size={ICON_SIZE} color={colors.muted} strokeWidth={2} />
+      <Animated.View style={[StyleSheet.absoluteFill, activeStyle]}>
+        <Icon size={ICON_SIZE} color={colors.ctaFg} strokeWidth={2.25} />
+      </Animated.View>
     </View>
   );
-};
+}
+
+export function TabBar({ index, position, onSelect }: Props) {
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const [measured, setMeasured] = useState<number | null>(null);
+  const dockWidth = measured ?? windowWidth - DOCK_MARGIN * 2;
+  const tabWidth = tabWidthFor(dockWidth);
+  const lastPress = useRef(0);
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (Math.abs(w - dockWidth) > 0.5) setMeasured(w);
+  };
+
+  const pillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(position.value, [0, TABS.length - 1], [0, (TABS.length - 1) * tabWidth], Extrapolation.CLAMP) }],
+  }));
+
+  return (
+    <View
+      onLayout={onLayout}
+      accessibilityRole="tablist"
+      className="absolute flex-row items-center border border-border"
+      style={{
+        left: DOCK_MARGIN,
+        right: DOCK_MARGIN,
+        height: 64,
+        bottom: Math.max(insets.bottom, 16) + 4,
+        paddingHorizontal: INSET,
+        borderRadius: DOCK_RADIUS,
+        borderCurve: 'continuous',
+        backgroundColor: colors.dock,
+        shadowColor: '#000',
+        shadowOpacity: 0.12,
+        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 6 },
+        elevation: 8,
+      }}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            left: INSET,
+            top: INSET,
+            bottom: INSET,
+            width: tabWidth,
+            borderRadius: PILL_RADIUS,
+            borderCurve: 'continuous',
+            backgroundColor: colors.ctaBg,
+          },
+          pillStyle,
+        ]}
+      />
+      {TABS.map((tab, i) => (
+        <Pressable
+          key={tab.key}
+          onPress={() => {
+            const now = Date.now();
+            if (i === index || now - lastPress.current < 350) return;
+            lastPress.current = now;
+            Haptics.selectionAsync().catch(() => {});
+            onSelect(i);
+          }}
+          accessibilityRole="tab"
+          accessibilityLabel={tab.title}
+          accessibilityState={{ selected: i === index }}
+          className="flex-1 h-full items-center justify-center"
+        >
+          <TabIcon i={i} position={position} Icon={ICONS[tab.key]} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}

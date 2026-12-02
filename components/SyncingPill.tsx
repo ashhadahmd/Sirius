@@ -1,90 +1,62 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useAttendanceStore } from '../store/useAttendanceStore';
-import Animated, { useAnimatedStyle, withTiming, interpolateColor, useDerivedValue } from 'react-native-reanimated';
+import { FADE_ENTER, FADE_EXIT, LAYOUT_TRANSITION, TIMING_CONFIG } from '../theme/motion';
+import { useTheme } from '../theme/useTheme';
+import { CrossfadeText } from './ui/CrossfadeText';
+
+const SLOW_AFTER_MS = 8000;
 
 export function SyncingPill() {
-  const { syncing, syncProgress } = useAttendanceStore();
-  const [sessionStage, setSessionStage] = useState(0);
-  const [subjectSlow, setSubjectSlow] = useState(false);
-  
-  const lastSubjectRef = useRef<number | null>(null);
-  const syncStartedRef = useRef(false);
+  const syncing = useAttendanceStore((s) => s.syncing);
+  const syncProgress = useAttendanceStore((s) => s.syncProgress);
+  const { colors } = useTheme();
+  const [slow, setSlow] = useState(false);
+  const lastSubject = useRef<number | null>(null);
 
   useEffect(() => {
-    if (syncing && !syncStartedRef.current) {
-      syncStartedRef.current = true;
-      const t = setTimeout(() => setSessionStage(1), 2000);
-      return () => clearTimeout(t);
-    } else if (!syncing) {
-      syncStartedRef.current = false;
-      setSessionStage(0);
+    if (!syncing) {
+      lastSubject.current = null;
+      setSlow(false);
+      return;
     }
-  }, [syncing]);
-
-  useEffect(() => {
-    if (syncing && syncProgress?.current !== lastSubjectRef.current) {
-      setSubjectSlow(false);
-      lastSubjectRef.current = syncProgress?.current ?? null;
-      
-      const timer = setTimeout(() => setSubjectSlow(true), 4000);
-      return () => clearTimeout(timer);
-    }
+    if (syncProgress?.current === lastSubject.current) return;
+    lastSubject.current = syncProgress?.current ?? null;
+    setSlow(false);
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
   }, [syncing, syncProgress?.current]);
 
-  const colorProgress = useDerivedValue(() => {
-    return withTiming(subjectSlow ? 1 : 0, { duration: 500 });
-  });
+  const warnAmount = useSharedValue(0);
+  useEffect(() => {
+    warnAmount.value = withTiming(slow ? 1 : 0, TIMING_CONFIG.color);
+  }, [slow]);
 
-  const animatedStyle = useAnimatedStyle(() => {
-    const backgroundColor = interpolateColor(
-      colorProgress.value,
-      [0, 1],
-      ['#147A5C', '#EAB308']
-    );
-    return { backgroundColor };
-  });
+  const { surface2, warnSoft, border, warn } = colors;
+  const animatedStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(warnAmount.value, [0, 1], [surface2, warnSoft]),
+    borderColor: interpolateColor(warnAmount.value, [0, 1], [border, warn]),
+  }), [surface2, warnSoft, border, warn]);
 
   if (!syncing) return null;
 
-  const getDisplayText = () => {
-    return 'Syncing';
-  };
-
-  const displayText = getDisplayText();
+  const label = slow ? 'Portal is slow' : syncProgress ? `Syncing ${syncProgress.current}/${syncProgress.total}` : 'Syncing';
 
   return (
     <Animated.View
-      style={[
-        {
-          flexDirection: 'row',
-          alignItems: 'center',
-          borderRadius: 20,
-          paddingHorizontal: 12,
-          paddingVertical: 6,
-          maxWidth: 200, // Slightly wider to fit "Syncing attendance..."
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.2,
-          shadowRadius: 2,
-          elevation: 3,
-        },
-        animatedStyle
-      ]}
+      entering={FADE_ENTER}
+      exiting={FADE_EXIT}
+      layout={LAYOUT_TRANSITION}
+      className="flex-row items-center rounded-full border px-3 py-1.5"
+      style={[{ width: 116, justifyContent: 'center' }, animatedStyle]}
     >
-      <ActivityIndicator size="small" color={subjectSlow ? '#1e293b' : '#ffffff'} style={{ transform: [{ scale: 0.7 }] }} />
-      <Text
-        numberOfLines={1}
-        style={{ 
-          color: subjectSlow ? '#1e293b' : '#ffffff', 
-          fontSize: 11, 
-          fontWeight: '700', 
-          marginLeft: 4, 
-          flexShrink: 1, 
-        }}
-      >
-        {displayText}
-      </Text>
+      <ActivityIndicator size="small" color={slow ? colors.warn : colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
+      <CrossfadeText
+        text={label}
+        className={`ml-1 text-[11px] font-bold ${slow ? 'text-warn' : 'text-foreground'}`}
+        style={{ fontVariant: ['tabular-nums'] }}
+      />
     </Animated.View>
   );
 }
