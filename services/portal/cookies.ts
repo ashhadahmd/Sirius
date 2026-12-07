@@ -34,11 +34,32 @@ export async function captureWebViewSession(): Promise<void> {
   if (cookies.length > 0) await saveSession(cookies);
 }
 
+/** Fills in saved cookies the WebView has lost, without rolling back ones the portal has refreshed since. */
 export async function restoreSession(): Promise<boolean> {
   const cookies = await loadSession();
   if (!cookies?.length) return false;
-  await setPortalCookies(cookies);
+  const live = new Set((await getPortalCookies()).map((c) => c.name));
+  await setPortalCookies(cookies.filter((c) => !live.has(c.name)));
   return true;
+}
+
+/**
+ * Runs a fresh portal sign-in. Only the portal's cookies are dropped, so Microsoft still
+ * signs the student in without a password. If the sign-in fails, the old cookies are put back.
+ */
+export async function renewPortalSession(signIn: () => Promise<boolean>): Promise<boolean> {
+  const previous = await getPortalCookies();
+  const past = new Date(0).toISOString();
+  for (const cookie of previous) {
+    await CookieManager.set(
+      PORTAL_ORIGIN,
+      { name: cookie.name, value: '', path: cookie.path || '/', domain: cookie.domain, expires: past, secure: true, httpOnly: true },
+      WEBVIEW_STORE,
+    ).catch(() => false);
+  }
+  const ok = await signIn().catch(() => false);
+  if (!ok) await setPortalCookies(previous);
+  return ok;
 }
 
 export async function clearAllCookies(): Promise<void> {

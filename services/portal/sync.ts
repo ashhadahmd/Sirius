@@ -5,16 +5,22 @@ import { useSyncStore } from '../../store/useSyncStore';
 import { useTimetableStore } from '../../store/useTimetableStore';
 import type { Subject, SubjectDetail } from './types';
 import { portalRequest } from './client';
+import { captureWebViewSession } from './cookies';
 import { PORTAL_PATHS } from './config';
 import { PortalError, SessionExpiredError } from './errors';
+import { parseUrl, pathStartsWith } from './url';
 import { parseAttendance, parseCourses, parseDashboard, parseFees, parseTimetable, type PortalCourse } from './parsers';
 
 const PAGES = PORTAL_PATHS;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Loads a synced page, refusing a redirect to some other page (which would parse as empty data). */
 async function fetchHtml(path: string): Promise<string> {
-  return (await portalRequest(path)).html;
+  const page = await portalRequest(path);
+  const landed = parseUrl(page.url)?.path ?? '';
+  if (!pathStartsWith(landed, path)) throw new PortalError("Couldn't load that page from the portal. Please try again.");
+  return page.html;
 }
 
 function buildAttendance(courses: PortalCourse[], html: string) {
@@ -107,7 +113,10 @@ async function run(): Promise<void> {
       }),
     ]);
 
-    if (anySucceeded) useSyncStore.getState().markSynced();
+    if (anySucceeded) {
+      useSyncStore.getState().markSynced();
+      await captureWebViewSession().catch(() => {});
+    }
     if (failures.length) {
       const first = failures[0];
       attendanceStore.setError(

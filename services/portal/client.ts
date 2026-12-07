@@ -1,6 +1,7 @@
 import { useAuthStore } from '../../store/useAuthStore';
 import { classifySignInUrl } from './auth';
 import { BridgeRequest, BridgeResponse, bridgeFetch, isCloudflareChallenge, reloadBridge } from './bridge';
+import { renewPortalSession } from './cookies';
 import { PortalError, SessionExpiredError } from './errors';
 import { requestSilentSignIn } from './reauth';
 
@@ -20,7 +21,7 @@ async function request(path: string, options: BridgeRequest): Promise<PortalPage
   return page;
 }
 
-export async function portalRequest(path: string, options: BridgeRequest = {}): Promise<PortalPage> {
+async function signedInRequest(path: string, options: BridgeRequest): Promise<PortalPage> {
   try {
     return await request(path, options);
   } catch (error) {
@@ -29,4 +30,35 @@ export async function portalRequest(path: string, options: BridgeRequest = {}): 
     useAuthStore.getState().markSignedOut();
     throw error;
   }
+}
+
+/**
+ * The portal keeps the student's record in a server session that can expire while the sign-in
+ * cookie stays valid. Its pages then load without the record and show a "could not be loaded" notice.
+ */
+const isMissingRecord = (html: string) => /class="[^"]*\bnotice\b[^"]*"[^>]*>[^<]*could not be loaded/i.test(html);
+
+/** A failed renewal isn't retried for this long, so a broken portal doesn't trigger a sign-in on every request. */
+const RENEWAL_COOLDOWN_MS = 60_000;
+
+let renewal: Promise<boolean> | null = null;
+let lastRenewalAt = 0;
+
+/** One fresh portal sign-in shared by every request that hit the expired session at the same time. */
+function renewSession(): Promise<boolean> {
+  if (renewal) return renewal;
+  if (Date.now() - lastRenewalAt < RENEWAL_COOLDOWN_MS) return Promise.resolve(false);
+  lastRenewalAt = Date.now();
+  renewal = renewPortalSession(requestSilentSignIn).finally(() => {
+    renewal = null;
+  });
+  return renewal;
+}
+
+export async function portalRequest(path: string, options: BridgeRequest = {}): Promise<PortalPage> {
+  let page = await signedInRequest(path, options);
+  if (options.binary || !isMissingRecord(page.html)) return page;
+  if (await renewSession()) page = await signedInRequest(path, options);
+  if (isMissingRecord(page.html)) throw new PortalError("The portal couldn't load your student record right now. Please try again shortly.");
+  return page;
 }

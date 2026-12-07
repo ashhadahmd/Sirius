@@ -189,6 +189,14 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
     );
   }
 
+  if (fees.billStatus === 'pending') {
+    return (
+      <BentoTile eyebrow="Fees" footer="Bill not generated yet" onPress={open} a11yLabel="Fees: bill not generated yet" a11yHint="Opens fee details">
+        <Text className="text-foreground text-xl font-bold tracking-tight">Pending</Text>
+      </BentoTile>
+    );
+  }
+
   if (fees.outstanding <= 0) {
     return (
       <BentoTile eyebrow="Fees" footer="Nothing due" onPress={open} a11yLabel="Fees: clear, nothing due" a11yHint="Opens fee details">

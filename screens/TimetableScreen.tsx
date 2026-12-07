@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { LayoutAnimationConfig, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -120,7 +120,7 @@ function Indicator({ active }: { active: boolean }) {
   return (
     <View className="self-stretch rounded-full overflow-hidden mr-3.5" style={{ width: 2.5, backgroundColor: active ? undefined : colors.border }}>
       {active && (
-        <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Svg style={StyleSheet.absoluteFill} preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={colors.gradient[0]} />

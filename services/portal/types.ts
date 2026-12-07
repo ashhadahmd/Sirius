@@ -73,7 +73,8 @@ export type FeeSummary = {
   /** ISO date (YYYY-MM-DD) the current voucher is due, when there is one. */
   dueDate?: string;
   billNumber?: string;
-  billStatus?: 'generated' | 'paid';
+  /** 'pending' means the portal hasn't generated this term's bill yet. */
+  billStatus?: 'pending' | 'generated' | 'paid';
   /** As the portal words it, e.g. "Submitted". */
   registrationStatus?: string;
   banks?: FeeBank[];

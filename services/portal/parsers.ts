@@ -229,7 +229,8 @@ export function parseTimetable(html: string): ClassSlot[] {
 
 export function parseFees(html: string): FeeSummary {
   const main = mainOf(html, 'fee');
-  if (!main.querySelector('.page-heading')) throw new PortalError("Couldn't read your fee details from the portal.");
+  const isFeePage = main.querySelector('.fee-summary-grid, .registration-status-card, .bill-card, form[data-download-form]');
+  if (!isFeePage) throw new PortalError("Couldn't read your fee details from the portal.");
 
   const metrics: Record<string, { value: string; note: string }> = {};
   for (const metric of main.querySelectorAll('.dashboard-metric')) {
@@ -240,9 +241,14 @@ export function parseFees(html: string): FeeSummary {
 
   const balance = metrics['outstanding balance'];
   const amount = money(balance?.value ?? textOf(main.querySelector('.registration-status-card__amount strong')));
+
   const dueText = balance?.note || textOf(main.querySelector('.registration-status-card__amount small'));
   const billStatusText = details['payment status'] ?? details['bill status'] ?? metrics['bill status']?.value ?? '';
   const registration = details['registration status'] ?? metrics['registration']?.value;
+  if (!amount) {
+    if (!/not generated|pending/i.test(`${billStatusText} ${balance?.value ?? ''}`)) throw new PortalError("Couldn't read your fee details from the portal.");
+    return { outstanding: 0, currency: 'PKR', billStatus: 'pending', registrationStatus: registration ? titleCase(registration) : undefined };
+  }
 
   return {
     outstanding: amount?.amount ?? 0,

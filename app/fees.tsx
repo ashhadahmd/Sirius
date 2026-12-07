@@ -19,7 +19,8 @@ import { useTheme } from '../theme/useTheme';
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
-const billStatusLabel = (fees: FeeSummary) => (fees.billStatus === 'paid' || fees.outstanding <= 0 ? 'Paid' : 'Generated');
+const billStatusLabel = (fees: FeeSummary) =>
+  fees.billStatus === 'pending' ? 'Not generated' : fees.billStatus === 'paid' || fees.outstanding <= 0 ? 'Paid' : 'Generated';
 
 function VoucherCard({ fees, onOpenBill }: { fees: FeeSummary; onOpenBill: () => void }) {
   const { colors } = useTheme();
@@ -31,19 +32,23 @@ function VoucherCard({ fees, onOpenBill }: { fees: FeeSummary; onOpenBill: () =>
     <SurfaceCard glow className="p-5">
       <View className="flex-row items-center justify-between">
         <Text className="text-subtle text-[11px] font-semibold uppercase tracking-wider">Outstanding balance</Text>
-        <StatusPill label={status} tone={status === 'Paid' ? 'success' : 'warn'} />
+        <StatusPill label={status} tone={status === 'Paid' ? 'success' : status === 'Not generated' ? 'neutral' : 'warn'} />
       </View>
 
-      <Text
-        className="text-foreground text-4xl font-bold tracking-tight mt-3"
-        style={TABULAR}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        accessibilityLabel={`${fees.currency} ${formatAmount(fees.outstanding)} outstanding`}
-      >
-        <Text className="text-muted text-lg font-semibold">{fees.currency} </Text>
-        {formatAmount(fees.outstanding)}
-      </Text>
+      {fees.billStatus === 'pending' ? (
+        <Text className="text-foreground text-2xl font-bold tracking-tight mt-3">Bill not generated yet</Text>
+      ) : (
+        <Text
+          className="text-foreground text-4xl font-bold tracking-tight mt-3"
+          style={TABULAR}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          accessibilityLabel={`${fees.currency} ${formatAmount(fees.outstanding)} outstanding`}
+        >
+          <Text className="text-muted text-lg font-semibold">{fees.currency} </Text>
+          {formatAmount(fees.outstanding)}
+        </Text>
+      )}
 
       <View className="flex-row items-center flex-wrap mt-3 gap-2">
         {fees.dueDate ? (
