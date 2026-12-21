@@ -3,7 +3,7 @@
     "name": "Sirius",
     "slug": "sirius",
     "scheme": "sirius",
-    "version": "2.0.1",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -38,7 +38,21 @@
         {
           "faceIDPermission": "Sirius uses Face ID to unlock the app."
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "buildArchs": [
+              "arm64-v8a",
+              "armeabi-v7a"
+            ]
+          }
+        }
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "router": {},

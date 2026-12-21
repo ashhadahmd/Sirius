@@ -1,3 +1,4 @@
+import { useAdmitCardStore } from './useAdmitCardStore';
 import { useAttendanceStore } from './useAttendanceStore';
 import { useFeeStore } from './useFeeStore';
 import { useSyncStore } from './useSyncStore';
@@ -8,5 +9,6 @@ export function clearPortalData(): void {
   useAttendanceStore.getState().clear();
   useTimetableStore.getState().clear();
   useFeeStore.getState().clear();
+  useAdmitCardStore.getState().clear();
   useSyncStore.getState().clear();
 }

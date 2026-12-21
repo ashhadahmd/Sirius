@@ -29,19 +29,23 @@ export function SilentSignInHost() {
     current.resolve(ok);
   };
 
-  useEffect(
-    () =>
-      setSilentSignInHandler(async () => {
-        const email = useAuthStore.getState().email;
-        if (!email) return false;
-        return new Promise<boolean>((resolve) => {
-          const next = { id: ++nextId.current, email, resolve };
-          jobRef.current = next;
-          setJob(next);
-        });
-      }),
-    [],
-  );
+  useEffect(() => {
+    const detach = setSilentSignInHandler(async () => {
+      const email = useAuthStore.getState().email;
+      if (!email) return false;
+      return new Promise<boolean>((resolve) => {
+        const next = { id: ++nextId.current, email, resolve };
+        jobRef.current = next;
+        setJob(next);
+      });
+    });
+    return () => {
+      detach();
+      // A sign-in still waiting when the host goes away fails, so nothing waits on it forever.
+      jobRef.current?.resolve(false);
+      jobRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!job) return;

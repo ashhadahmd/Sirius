@@ -21,10 +21,10 @@ RUN add-apt-repository ppa:git-core/ppa
 # Update package list and install the latest stable Git version
 RUN apt-get update && apt-get install -y git
 
-# Install Node.js 20.19.4
-RUN wget https://nodejs.org/dist/v20.19.4/node-v20.19.4-linux-x64.tar.xz \
-    && tar -xJf node-v20.19.4-linux-x64.tar.xz -C /usr/local --strip-components=1 \
-    && rm node-v20.19.4-linux-x64.tar.xz
+# Install Node.js 22.21.1
+RUN wget https://nodejs.org/dist/v22.21.1/node-v22.21.1-linux-x64.tar.xz \
+    && tar -xJf node-v22.21.1-linux-x64.tar.xz -C /usr/local --strip-components=1 \
+    && rm node-v22.21.1-linux-x64.tar.xz
 
 # Update npm to 10.9.3 and install Yarn, pnpm, node-gyp, and eas-cli
 RUN npm install -g npm@10.9.3 \
@@ -56,5 +56,9 @@ ENV PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-too
 RUN yes | sdkmanager --licenses \
     && sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
+# The project is mounted at /app; git refuses a folder owned by another user unless told it's safe.
+RUN git config --system --add safe.directory '*'
+WORKDIR /app
+
 # Hardcode the EAS build command with a default profile
-CMD ["bash", "-c", "eas build --platform android --local --profile ${PROFILE:-development}"]
+CMD ["bash", "-c", "eas build --platform android --local --profile ${PROFILE:-preview}"]

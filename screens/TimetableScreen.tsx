@@ -1,22 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { TABULAR, tapSlop } from '../theme/tokens';
+import { SyncRefreshControl } from '../components/SyncRefreshControl';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { LayoutAnimationConfig, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
-import { CalendarDays } from 'lucide-react-native';
+import { CalendarDays, ChevronRight, MapPin } from 'lucide-react-native';
 import type { ClassSlot } from '../services/portal/types';
-import { useProfile, useTimetable } from '../store/selectors';
+import { useAttendance, useProfile, useTimetable } from '../store/selectors';
+import { pushOnce } from '../utils/navigation';
+import { PressableScale } from '../components/ui/PressableScale';
+import { Skeleton, SkeletonList, useFirstSync } from '../components/ui/Skeleton';
 import { SyncingPill } from '../components/SyncingPill';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { CARD_RADIUS, SurfaceCard } from '../components/ui/SurfaceCard';
 import { useSvgId } from '../components/ui/useSvgId';
-import { minutesOf, todayClasses, useNow } from '../utils/time';
-import { FADE_ENTER, SPRING, staggeredEnter } from '../theme/motion';
+import { BREAK_MIN, dayProgress, formatDuration, formatLongDay, formatMonthYear, minutesOf, shortWeekday } from '../utils/time';
+import { useNow } from '../utils/clock';
+import { FADE_ENTER, FADE_EXIT, SPRING, staggeredEnter } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 
-const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
@@ -85,14 +89,14 @@ function DayStrip({ days, selected, onSelect, slots, today }: { days: Date[]; se
         const isSelected = i === selected;
         const isToday = sameDay(date, today);
         const count = slots.filter((s) => s.day === date.getDay()).length;
-        const weekday = date.toLocaleDateString('en-US', { weekday: 'short' });
+        const weekday = shortWeekday(date);
         const dotColor = isSelected ? colors.ctaFg : isToday ? colors.gradient[2] : colors.subtle;
         return (
           <Pressable
             key={date.toDateString()}
             accessibilityRole="tab"
             accessibilityState={{ selected: isSelected }}
-            accessibilityLabel={`${date.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}${isToday ? ', today' : ''}, ${count ? `${count} class${count === 1 ? '' : 'es'}` : 'no classes'}`}
+            accessibilityLabel={`${formatLongDay(date)}${isToday ? ', today' : ''}, ${count ? `${count} class${count === 1 ? '' : 'es'}` : 'no classes'}`}
             onPress={() => {
               if (isSelected) return;
               Haptics.selectionAsync().catch(() => {});
@@ -114,40 +118,97 @@ function DayStrip({ days, selected, onSelect, slots, today }: { days: Date[]; se
   );
 }
 
-function Indicator({ active }: { active: boolean }) {
+/** A class that just started still shows a clear tip beside its start time. */
+const MIN_FILL = 0.08;
+
+/**
+ * The bar beside a period's times. For a live class it fills from the start time down toward the end
+ * time; the gradient spans the whole bar, so its colours reveal as the class goes on rather than
+ * squeezing into the filled part. "Up next" is a quiet full bar, so it never looks finished beside
+ * a live class.
+ */
+function Indicator({ state, elapsed }: { state: PeriodState; elapsed: number | null }) {
   const { colors } = useTheme();
   const id = useSvgId('period');
+  const [height, setHeight] = useState(0);
+  const live = state === 'live';
+  const fill = live ? Math.max(elapsed ?? 0, MIN_FILL) : 0;
+
   return (
-    <View className="self-stretch rounded-full overflow-hidden mr-3.5" style={{ width: 2.5, backgroundColor: active ? undefined : colors.border }}>
-      {active && (
-        <Svg style={StyleSheet.absoluteFill} preserveAspectRatio="none">
+    <View
+      className="self-stretch rounded-full overflow-hidden mr-3.5"
+      style={{ width: live ? 3 : 2.5, backgroundColor: live ? colors.surface2 : colors.border }}
+      onLayout={live ? (e) => setHeight(e.nativeEvent.layout.height) : undefined}
+      importantForAccessibility="no-hide-descendants"
+    >
+      {state === 'next' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.primary, opacity: 0.38 }]} /> : null}
+      {live && height > 0 ? (
+        <Svg style={StyleSheet.absoluteFill}>
           <Defs>
-            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={height}>
               <Stop offset="0" stopColor={colors.gradient[0]} />
+              <Stop offset="0.5" stopColor={colors.gradient[1]} />
               <Stop offset="1" stopColor={colors.gradient[2]} />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+          <Rect x="0" y="0" width="100%" height={height * fill} rx={1.5} fill={`url(#${id})`} />
         </Svg>
-      )}
+      ) : null}
     </View>
   );
 }
 
 type PeriodState = 'live' | 'next' | 'past' | 'upcoming';
 
-function PeriodCard({ slot, state }: { slot: ClassSlot; state: PeriodState }) {
+/** "CS 401", "cs-401" and "CS401" are the same course. */
+const codeKey = (code?: string) => (code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+function RoomBadge({ room }: { room: string }) {
+  const { colors } = useTheme();
+  return (
+    <View className="self-start flex-row items-center bg-surface-2 border border-border rounded-md px-1.5 py-[1px] mr-2" style={{ borderCurve: 'continuous' }}>
+      <MapPin size={11} color={colors.muted} />
+      <Text className="text-foreground text-xs font-semibold ml-1" style={TABULAR} numberOfLines={1}>
+        {room}
+      </Text>
+    </View>
+  );
+}
+
+type PeriodProps = {
+  slot: ClassSlot;
+  state: PeriodState;
+  /** Minutes left in a live class, or until a class that's up next. */
+  minutesAway?: number;
+  /** The course's attendance page, when the period matches one. */
+  subjectId?: string;
+};
+
+const PeriodCard = React.memo(function PeriodCard({ slot, state, minutesAway, subjectId }: PeriodProps) {
+  const { colors } = useTheme();
   const active = state === 'live' || state === 'next';
   const code = [slot.courseCode, slot.section && `Sec ${slot.section}`].filter(Boolean).join(' · ');
-  const where = [slot.teacher, slot.room].filter(Boolean).join(' · ');
+  const length = minutesOf(slot.end) - minutesOf(slot.start);
+  const badge =
+    state === 'live'
+      ? minutesAway != null
+        ? `Live · ${formatDuration(minutesAway)} left`
+        : 'Live'
+      : state === 'next'
+        ? minutesAway != null
+          ? `Up next · in ${formatDuration(minutesAway)}`
+          : 'Up next'
+        : null;
+  const elapsed = state === 'live' && minutesAway != null && length > 0 ? Math.min(1, Math.max(0, 1 - minutesAway / length)) : null;
+  const label = [`${slot.start} to ${slot.end}`, slot.courseName, code, slot.room && `Room ${slot.room}`, slot.teacher, badge].filter(Boolean).join(', ');
 
-  return (
+  const card = (
     <SurfaceCard
       glow={active}
       className="flex-row px-4 py-4"
       style={{ opacity: state === 'past' ? 0.55 : 1 }}
-      accessible
-      accessibilityLabel={`${slot.start} to ${slot.end}, ${slot.courseName}, ${code}${where ? `, ${where}` : ''}${state === 'live' ? ', in progress' : state === 'next' ? ', up next' : ''}`}
+      accessible={!subjectId}
+      accessibilityLabel={label}
     >
       <View className="w-16">
         <Text className="text-foreground text-[15px] font-bold" style={TABULAR}>
@@ -157,28 +218,57 @@ function PeriodCard({ slot, state }: { slot: ClassSlot; state: PeriodState }) {
           {slot.end}
         </Text>
       </View>
-      <Indicator active={active} />
+      <Indicator state={state} elapsed={elapsed} />
       <View className="flex-1">
         <View className="flex-row items-start">
           <Text className="flex-1 text-foreground text-[15px] font-semibold leading-5" numberOfLines={2}>
             {slot.courseName}
           </Text>
-          {active && (
+          {badge ? (
             <View className={`ml-2 rounded-full px-2 py-0.5 ${state === 'live' ? 'bg-success/10' : 'bg-primary/10'}`}>
-              <Text className={`text-[11px] font-semibold ${state === 'live' ? 'text-success' : 'text-primary'}`}>{state === 'live' ? 'Live' : 'Up next'}</Text>
+              <Text className={`text-[11px] font-semibold ${state === 'live' ? 'text-success' : 'text-primary'}`} style={TABULAR}>
+                {badge}
+              </Text>
             </View>
-          )}
+          ) : null}
+          {subjectId ? <ChevronRight size={16} color={colors.subtle} style={{ marginLeft: 4, marginRight: -6, marginTop: 2 }} /> : null}
         </View>
-        <Text className="text-muted text-[13px] mt-1" numberOfLines={1}>
-          {code}
-        </Text>
-        {where ? (
-          <Text className="text-subtle text-xs mt-0.5" numberOfLines={1}>
-            {where}
+        <View className="flex-row items-center mt-1.5">
+          {slot.room ? <RoomBadge room={slot.room} /> : null}
+          <Text className="flex-1 text-muted text-[13px]" numberOfLines={1}>
+            {code}
+          </Text>
+        </View>
+        {slot.teacher ? (
+          <Text className="text-subtle text-xs mt-1" numberOfLines={1}>
+            {slot.teacher}
           </Text>
         ) : null}
       </View>
     </SurfaceCard>
+  );
+
+  if (!subjectId) return card;
+  return (
+    <PressableScale
+      onPress={() => pushOnce({ pathname: '/subject/[id]', params: { id: subjectId } })}
+      accessibilityLabel={label}
+      accessibilityHint="Opens this course's attendance"
+    >
+      {card}
+    </PressableScale>
+  );
+});
+
+function BreakGap({ minutes }: { minutes: number }) {
+  return (
+    <View className="flex-row items-center px-1" accessible accessibilityLabel={`${formatDuration(minutes)} break`}>
+      <View className="flex-1 h-px bg-border" />
+      <Text className="text-subtle text-xs font-medium mx-3" style={TABULAR}>
+        {formatDuration(minutes)} break
+      </Text>
+      <View className="flex-1 h-px bg-border" />
+    </View>
   );
 }
 
@@ -206,7 +296,8 @@ export default function TimetableScreen() {
   const pickedManually = useRef(false);
   useEffect(() => {
     if (!pickedManually.current) setSelected(Math.max(0, todayIndex));
-  }, [today.toDateString()]);
+    // todayIndex too: on a weekend it only becomes valid once the first sync brings weekend classes.
+  }, [today.toDateString(), todayIndex]);
   const pickDay = (i: number) => {
     pickedManually.current = true;
     setSelected(i);
@@ -214,25 +305,76 @@ export default function TimetableScreen() {
 
   const date = days[selected] ?? days[0];
   const isToday = sameDay(date, today);
-  const periods = (slots ?? []).filter((s) => s.day === date.getDay()).sort((a, b) => minutesOf(a.start) - minutesOf(b.start));
-  const { next, ongoing } = todayClasses(slots ?? [], now);
+  const periods = useMemo(
+    () => (slots ?? []).filter((s) => s.day === date.getDay()).sort((a, b) => minutesOf(a.start) - minutesOf(b.start)),
+    [slots, date],
+  );
+  const { current, upNext } = useMemo(() => dayProgress(slots ?? [], now), [slots, now]);
   const mins = now.getHours() * 60 + now.getMinutes();
 
   const stateOf = (slot: ClassSlot): PeriodState => {
     if (!isToday) return 'upcoming';
-    if (next?.id === slot.id) return ongoing ? 'live' : 'next';
+    if (current?.id === slot.id) return 'live';
+    if (upNext?.id === slot.id) return 'next';
     return minutesOf(slot.end) <= mins ? 'past' : 'upcoming';
   };
+  const minutesAway = (slot: ClassSlot, state: PeriodState) =>
+    state === 'live' ? minutesOf(slot.end) - mins : state === 'next' ? minutesOf(slot.start) - mins : undefined;
 
-  const month = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const attendance = useAttendance();
+  const subjectIds = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const s of attendance?.subjects ?? []) {
+      if (s.courseCode) byKey.set(codeKey(s.courseCode), s.id);
+      byKey.set(`name:${s.name.trim().toLowerCase()}`, s.id);
+    }
+    return byKey;
+  }, [attendance]);
+  const subjectOf = (slot: ClassSlot) => subjectIds.get(codeKey(slot.courseCode)) ?? subjectIds.get(`name:${slot.courseName.trim().toLowerCase()}`);
+
+  const firstSync = useFirstSync();
+  const showToday = todayIndex >= 0 && selected !== todayIndex;
+  const backToToday = () => {
+    Haptics.selectionAsync().catch(() => {});
+    pickedManually.current = false;
+    setSelected(todayIndex);
+  };
+
+  const month = formatMonthYear(date);
   const subtitle = [month, profile?.term].filter(Boolean).join(' · ');
 
   return (
     <LayoutAnimationConfig skipEntering>
-      <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
-        <ScreenHeader title="Timetable" subtitle={subtitle} trailing={<SyncingPill />} />
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
-          {!slots ? (
+      <View className="flex-1 bg-canvas">
+        <ScreenHeader
+          title="Timetable"
+          subtitle={subtitle}
+          trailing={
+            <View className="flex-row items-center gap-2">
+              {showToday ? (
+                <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT}>
+                  <Pressable
+                    onPress={backToToday}
+                    hitSlop={tapSlop(30)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to today"
+                    className="h-[30px] px-3 rounded-full bg-surface-2 border border-border items-center justify-center"
+                  >
+                    <Text className="text-foreground text-[13px] font-semibold">Today</Text>
+                  </Pressable>
+                </Animated.View>
+              ) : null}
+              <SyncingPill />
+            </View>
+          }
+        />
+        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+          {!slots && firstSync ? (
+            <View className="gap-3">
+              <Skeleton height={76} radius={CARD_RADIUS} style={{ marginBottom: 4 }} />
+              <SkeletonList count={3} />
+            </View>
+          ) : !slots ? (
             <Animated.View entering={staggeredEnter(0)}>
               <EmptyState icon={CalendarDays} title="No timetable yet" message="Your weekly class schedule will appear here once it's synced from the portal." />
             </Animated.View>
@@ -242,12 +384,25 @@ export default function TimetableScreen() {
                 <DayStrip days={days} selected={selected} onSelect={pickDay} slots={slots} today={today} />
               </Animated.View>
               <Animated.View key={date.toDateString()} entering={FADE_ENTER} className="gap-3">
-                {periods.length ? periods.map((slot) => <PeriodCard key={slot.id} slot={slot} state={stateOf(slot)} />) : <FreeDay />}
+                {periods.length ? (
+                  periods.map((slot, i) => {
+                    const state = stateOf(slot);
+                    const gap = i > 0 ? minutesOf(slot.start) - minutesOf(periods[i - 1].end) : 0;
+                    return (
+                      <React.Fragment key={slot.id}>
+                        {gap >= BREAK_MIN ? <BreakGap minutes={gap} /> : null}
+                        <PeriodCard slot={slot} state={state} minutesAway={minutesAway(slot, state)} subjectId={subjectOf(slot)} />
+                      </React.Fragment>
+                    );
+                  })
+                ) : (
+                  <FreeDay />
+                )}
               </Animated.View>
             </>
           )}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </LayoutAnimationConfig>
   );
 }

@@ -1,3 +1,5 @@
+import { useAdmitCardStore } from './useAdmitCardStore';
+import { usePromptStore } from './usePromptStore';
 import { useAttendanceStore } from './useAttendanceStore';
 import { useAuthStore } from './useAuthStore';
 import { useFeeStore } from './useFeeStore';
@@ -20,6 +22,6 @@ export function waitForHydration(store: Persisted): Promise<void> {
 
 export function waitForAllStores(): Promise<void> {
   return Promise.all(
-    [useAuthStore, useAttendanceStore, useTimetableStore, useFeeStore, useSyncStore, useThemeStore, useSecurityStore].map(waitForHydration),
+    [useAuthStore, useAttendanceStore, useTimetableStore, useFeeStore, useAdmitCardStore, useSyncStore, useThemeStore, useSecurityStore, usePromptStore].map(waitForHydration),
   ).then(() => undefined);
 }

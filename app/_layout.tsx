@@ -6,6 +6,8 @@ import { useColorScheme } from 'nativewind';
 import { PortalBridgeHost } from '../components/PortalBridgeHost';
 import { SilentSignInHost } from '../components/SilentSignInHost';
 import { AppLockGate } from '../components/AppLockGate';
+import { SyncErrorToast } from '../components/SyncErrorToast';
+import { SignOutSheet } from '../components/SignOutSheet';
 import { SCREEN_ANIMATION } from '../theme/motion';
 import { releaseNavigationLock } from '../utils/navigation';
 import * as SplashScreen from 'expo-splash-screen';
@@ -37,11 +39,14 @@ export default function RootLayout() {
         <Stack.Screen name="home" />
         <Stack.Screen name="subject/[id]" />
         <Stack.Screen name="fees" />
+        <Stack.Screen name="admit-cards" />
         <Stack.Screen name="about" />
       </Stack>
       <PortalBridgeHost />
       <SilentSignInHost />
+      <SyncErrorToast />
       <AppLockGate />
+      <SignOutSheet />
     </ThemeProvider>
   );
 }

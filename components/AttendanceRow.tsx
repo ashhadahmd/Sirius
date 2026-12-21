@@ -1,23 +1,14 @@
 import React from 'react';
+import { TABULAR } from '../theme/tokens';
 import { Text, View } from 'react-native';
 import { Check, Clock, X, type LucideIcon } from 'lucide-react-native';
 import type { LectureRecord } from '../services/portal/types';
 import { useTheme } from '../theme/useTheme';
+import { formatLectureDate } from '../utils/time';
 
-const TABULAR = { fontVariant: ['tabular-nums' as const] };
-const pad = (n: number) => String(n).padStart(2, '0');
-
-function formatLectureDate(raw: string): string {
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
-  const date = iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) : new Date(raw);
-  if (Number.isNaN(date.getTime())) return raw;
-  const weekday = date.toLocaleDateString('en-US', { weekday: 'short' });
-  const month = date.toLocaleDateString('en-US', { month: 'short' });
-  return `${weekday}, ${pad(date.getDate())} ${month} ${date.getFullYear()}`;
-}
 
 /** One row of the lecture log; the parent card draws the dividers. */
-export const AttendanceRow = ({ record }: { record: LectureRecord }) => {
+export const AttendanceRow = React.memo(function AttendanceRow({ record }: { record: LectureRecord }) {
   const { colors } = useTheme();
   const status: { label: string; color: string; Icon: LucideIcon | null } =
     record.status === 'P'
@@ -64,4 +55,4 @@ export const AttendanceRow = ({ record }: { record: LectureRecord }) => {
       </Text>
     </View>
   );
-};
+});

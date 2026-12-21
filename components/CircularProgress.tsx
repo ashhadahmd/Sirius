@@ -1,12 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Stop } from 'react-native-svg';
-import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, ReduceMotion, cancelAnimation, useAnimatedProps, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { TIMING_CONFIG } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 import { useSvgId } from './ui/useSvgId';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedGradient = Animated.createAnimatedComponent(LinearGradient);
+
+/** One full turn of the gradient, in ms. Slow enough to read as a living sheen, not a spinner. */
+const SHEEN_PERIOD_MS = 9000;
 
 type Tone = 'brand' | 'warn' | 'danger';
 
@@ -20,6 +24,8 @@ interface CircularProgressProps {
   color?: string;
   /** Hide the centre percentage (e.g. to overlay an icon). */
   hideLabel?: boolean;
+  /** Slowly turn the brand gradient around the ring. Pass false while the ring is off screen. */
+  sheen?: boolean;
 }
 
 export const CircularProgress = ({
@@ -29,6 +35,7 @@ export const CircularProgress = ({
   tone = 'brand',
   color,
   hideLabel = false,
+  sheen = false,
 }: CircularProgressProps) => {
   const { colors } = useTheme();
   const gradientId = useSvgId('progress');
@@ -50,6 +57,29 @@ export const CircularProgress = ({
     strokeDashoffset: circumference * (1 - progress.value),
   }));
 
+  // The gradient's axis turns around the ring's centre. It only runs while asked to, and
+  // Reduce Motion leaves it still.
+  const angle = useSharedValue(-Math.PI / 4);
+  useEffect(() => {
+    if (!sheen) {
+      cancelAnimation(angle);
+      return;
+    }
+    angle.value = withRepeat(
+      withTiming(angle.value + 2 * Math.PI, { duration: SHEEN_PERIOD_MS, easing: Easing.linear, reduceMotion: ReduceMotion.System }),
+      -1,
+      false,
+      undefined,
+      ReduceMotion.System,
+    );
+    return () => cancelAnimation(angle);
+  }, [sheen]);
+  const gradientProps = useAnimatedProps(() => {
+    const dx = Math.cos(angle.value) / 2;
+    const dy = Math.sin(angle.value) / 2;
+    return { x1: 0.5 - dx, y1: 0.5 - dy, x2: 0.5 + dx, y2: 0.5 + dy };
+  });
+
   const solid = color ?? (tone === 'warn' ? colors.warn : tone === 'danger' ? colors.danger : null);
   const [from, via, to] = colors.gradient;
   const size = radius * 2;
@@ -63,11 +93,11 @@ export const CircularProgress = ({
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         {!solid && (
           <Defs>
-            <LinearGradient id={gradientId} x1="0" y1="1" x2="1" y2="0">
+            <AnimatedGradient id={gradientId} animatedProps={gradientProps}>
               <Stop offset="0" stopColor={from} />
               <Stop offset="0.55" stopColor={via} />
               <Stop offset="1" stopColor={to} />
-            </LinearGradient>
+            </AnimatedGradient>
           </Defs>
         )}
         <G rotation="-90" origin={`${radius}, ${radius}`}>

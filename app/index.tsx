@@ -5,7 +5,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/useAuthStore';
 import { waitForAllStores } from '../store/hydration';
 import * as SplashScreen from 'expo-splash-screen';
-import { restoreSavedSession } from '../services/portal/auth';
 import Animated from 'react-native-reanimated';
 import { FADE_ENTER } from '../theme/motion';
 import { AmbientGlow } from '../components/ui/AmbientGlow';
@@ -19,9 +18,8 @@ type Destination = 'tabs' | 'login';
 async function bootstrap(): Promise<Destination> {
   AsyncStorage.multiRemove(LEGACY_KEYS).catch(() => {});
   await waitForAllStores();
-  if (!useAuthStore.getState().isAuthenticated) return 'login';
-  await restoreSavedSession();
-  return 'tabs';
+  // Cookies are restored by PortalBridgeHost before the portal page loads, so Home opens at once on cached data.
+  return useAuthStore.getState().isAuthenticated ? 'tabs' : 'login';
 }
 
 const SPLASH_FAILSAFE_MS = 4000;
@@ -59,7 +57,7 @@ export default function Index() {
       <View className="h-20 items-center justify-end">
         {showStatus && (
           <Animated.Text entering={FADE_ENTER} className="text-muted text-sm">
-            Restoring your session
+            Opening Sirius
           </Animated.Text>
         )}
       </View>

@@ -4,8 +4,9 @@ import { Redirect, usePathname } from 'expo-router';
 import PagerView, { type PagerViewProps } from 'react-native-pager-view';
 import Animated, { useEvent, useSharedValue } from 'react-native-reanimated';
 import { TabBar } from '../components/TabBar';
+import { useTopInset } from '../components/ui/Screen';
 import { BiometricOffer } from '../components/BiometricOffer';
-import { syncPortal } from '../services/portal/sync';
+import { useAutoSync } from '../services/portal/autoSync';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUpdateStore } from '../store/useUpdateStore';
 import { setPagerBusy } from '../utils/navigation';
@@ -19,7 +20,9 @@ const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 
 const PAGES = [HomeScreen, TimetableScreen, CoursesScreen, ProfileScreen];
 
-const DEFER_OTHER_TABS_MS = 150;
+/** The other tabs mount one at a time once Home's entrance has played, so they never cost it a frame. */
+const FIRST_TAB_DELAY_MS = 400;
+const NEXT_TAB_DELAY_MS = 150;
 const UPDATE_CHECK_DELAY_MS = 2000;
 
 type PageScrollEvent = { position: number; offset: number };
@@ -34,17 +37,18 @@ export default function HomeTabs() {
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   const [coursesParams, setCoursesParams] = useState<CoursesParams>({});
-  const [othersMounted, setOthersMounted] = useState(false);
+  const [mounted, setMounted] = useState(1);
+
+  useAutoSync(isAuthenticated);
+  const topInset = useTopInset();
 
   useEffect(() => {
-    if (isAuthenticated) syncPortal();
-  }, [isAuthenticated]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setOthersMounted(true), DEFER_OTHER_TABS_MS);
+    const timers = PAGES.slice(1).map((_, i) =>
+      setTimeout(() => setMounted((n) => Math.max(n, i + 2)), FIRST_TAB_DELAY_MS + i * NEXT_TAB_DELAY_MS),
+    );
     const updateTimer = setTimeout(() => useUpdateStore.getState().check(), UPDATE_CHECK_DELAY_MS);
     return () => {
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
       clearTimeout(updateTimer);
     };
   }, []);
@@ -61,7 +65,7 @@ export default function HomeTabs() {
     const target = TABS.findIndex((t) => t.key === tab);
     if (target < 0) return;
     if (params) setCoursesParams(params);
-    setOthersMounted(true);
+    setMounted(PAGES.length);
     pager.current?.setPage(target);
   }, []);
 
@@ -80,7 +84,8 @@ export default function HomeTabs() {
 
   return (
     <TabsContext.Provider value={api}>
-      <View className="flex-1 bg-canvas">
+      {/* The status bar inset is applied once here: a SafeAreaView inside each page would get it late on Android and jump. */}
+      <View className="flex-1 bg-canvas" style={{ paddingTop: topInset }}>
         <AnimatedPagerView
           ref={pager}
           style={{ flex: 1 }}
@@ -91,12 +96,13 @@ export default function HomeTabs() {
           onPageSelected={(e) => {
             indexRef.current = e.nativeEvent.position;
             setIndex(e.nativeEvent.position);
+            setMounted(PAGES.length);
           }}
           onPageScrollStateChanged={(e) => setPagerBusy(e.nativeEvent.pageScrollState === 'dragging')}
         >
           {PAGES.map((Page, i) => (
             <View key={TABS[i].key} collapsable={false} className="flex-1 bg-canvas">
-              {i === 0 || othersMounted ? <Page /> : null}
+              {i < mounted ? <Page /> : null}
             </View>
           ))}
         </AnimatedPagerView>

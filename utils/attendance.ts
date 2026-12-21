@@ -17,6 +17,12 @@ export function classesNeeded(present: number, total: number): number {
   return Math.max(0, Math.ceil((RATIO * total - present) / (1 - RATIO) - 1e-9));
 }
 
+/** Classes that can be missed in a row while staying at or above the threshold. */
+export function classesCanMiss(present: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.max(0, Math.floor(present / RATIO - total + 1e-9));
+}
+
 export function percentOf(present: number, total: number): number {
   return total > 0 ? (present / total) * 100 : 0;
 }
@@ -66,5 +72,12 @@ export function recoveryInsight(present: number, total: number): string | null {
     return `Attend the next ${n === 1 ? 'class' : `${n} classes`} to reach ${ATTENDANCE_THRESHOLD}%`;
   }
   if (status === 'atRisk') return `Missing the next class drops you below ${ATTENDANCE_THRESHOLD}%`;
-  return null;
+  return safeMiss(present, total);
+}
+
+/** "Can miss 2 classes" for a course comfortably above the threshold. */
+export function safeMiss(present: number, total: number): string | null {
+  if (attendanceStatus(present, total) !== 'safe') return null;
+  const n = classesCanMiss(present, total);
+  return n >= 1 ? `Can miss ${n === 1 ? '1 class' : `${n} classes`}` : null;
 }

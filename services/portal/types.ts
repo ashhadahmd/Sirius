@@ -77,9 +77,44 @@ export type FeeSummary = {
   billStatus?: 'pending' | 'generated' | 'paid';
   /** As the portal words it, e.g. "Submitted". */
   registrationStatus?: string;
+  /** Banks for the full bill; absent when the bill is split into installments. */
   banks?: FeeBank[];
+  /** Set when the student took installments: pay these instead of the full bill. */
+  installments?: FeeInstallment[];
   /** Courses the bill charges for. */
   courses?: FeeCourse[];
+};
+
+export type FeeInstallment = {
+  /** 1-based, as the portal numbers them. */
+  number: number;
+  status: 'paid' | 'unpaid';
+  amount: number;
+  currency: string;
+  billNumber?: string;
+  /** ISO date the installment must be paid by to avoid the late amount. */
+  dueDate?: string;
+  /** What it costs after the due date. */
+  lateAmount?: number;
+  /** ISO date after which this voucher can no longer be paid. */
+  validUntil?: string;
+  /** The portal's id for this voucher, sent when downloading it. */
+  feeBillId?: string;
+  /** Banks this voucher can be downloaded for; absent once it's paid. */
+  banks?: FeeBank[];
+};
+
+export type AdmitCard = {
+  /** The portal's admit card id, from /student/AdmitCard/{id}. */
+  id: string;
+  /** e.g. "Mid Exam". */
+  exam: string;
+  /** As the portal words it, e.g. "Ready to download". */
+  status: string;
+  /** Download window, as local ISO date-times ("2026-12-10T09:00"). */
+  availableFrom?: string;
+  availableUntil?: string;
+  downloadUrl: string;
 };
 
 export type FeeBank = {

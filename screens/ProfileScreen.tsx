@@ -1,19 +1,23 @@
 import React from 'react';
+import { TABULAR } from '../theme/tokens';
+import { SyncRefreshControl } from '../components/SyncRefreshControl';
 import { pushOnce } from '../utils/navigation';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { CalendarRange, Fingerprint, GraduationCap, Hash, IdCard, Info, LogOut, Mail, ScanFace, Wallet } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { useFeeSummary, useProfile } from '../store/selectors';
 import { formatAmount } from '../utils/format';
 import { formatShortDate } from '../utils/time';
-import { signOutCompletely } from '../store/signOutCompletely';
+import { feeStatus } from '../utils/fees';
+import { useSignOutStore } from '../store/useSignOutStore';
 import { useSecurityStore } from '../store/useSecurityStore';
+import { useAdmitCardStore } from '../store/useAdmitCardStore';
+import { openAdmitCards } from '../utils/admitCards';
 import { authenticate, useBiometricSupport } from '../utils/biometrics';
 import { useThemeStore, type ThemePreference } from '../store/useThemeStore';
 import { SyncingPill } from '../components/SyncingPill';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Avatar } from '../components/ui/Avatar';
 import { GroupedCard, ListRow, SectionLabel } from '../components/ui/GroupedList';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -39,20 +43,37 @@ export default function ProfileScreen() {
   const { preference, setPreference } = useThemeStore();
 
   const regNo = profile?.regNo || (email ? email.split('@')[0].toUpperCase() : '');
-  const status = profile?.status || 'Active';
+  const status = profile?.status;
   const term = [profile?.semester && `${profile.semester} Semester`, profile?.term, profile?.section && `Section ${profile.section}`]
     .filter(Boolean)
     .join(' · ');
-  const feesSubtitle = !fees
-    ? 'Vouchers, breakdown and bills'
-    : fees.outstanding <= 0
-      ? 'Nothing due'
-      : [`${fees.currency} ${formatAmount(fees.outstanding)}`, fees.dueDate && `Due ${formatShortDate(fees.dueDate)}`].filter(Boolean).join(' · ');
+  const fee = feeStatus(fees);
+  const feesSubtitle =
+    fee.kind === 'unknown'
+      ? 'Vouchers, breakdown and bills'
+      : fee.kind === 'pending'
+        ? 'Bill not generated yet'
+        : fee.kind === 'clear'
+          ? 'Nothing due'
+          : [
+              `${fee.currency} ${formatAmount(fee.amount)}`,
+              fee.installment && `Installment ${fee.installment.number}`,
+              fee.dueDate && `${fee.overdue ? 'Was due' : 'Due'} ${formatShortDate(fee.dueDate)}`,
+            ]
+              .filter(Boolean)
+              .join(' · ');
 
-  const handleSignOut = async () => {
-    await signOutCompletely();
-    router.replace('/(auth)/login');
-  };
+  const admitCards = useAdmitCardStore((st) => st.cards);
+  const readyCards = openAdmitCards(admitCards).length;
+  const admitSubtitle = !admitCards
+    ? 'Exam admit cards'
+    : readyCards
+      ? `${readyCards} ready to download`
+      : admitCards.length
+        ? 'None open for download right now'
+        : 'None issued yet';
+
+  const handleSignOut = useSignOutStore((s) => s.open);
 
   const lockLabel = biometrics?.label ?? 'Biometric unlock';
   const lockSubtitle = biometricLock
@@ -70,12 +91,9 @@ export default function ProfileScreen() {
 
   return (
     <LayoutAnimationConfig skipEntering>
-      <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
-          <View className="flex-row items-center justify-between pt-4 pb-2">
-            <Text className="text-foreground text-3xl font-bold tracking-tight">Profile</Text>
-            <SyncingPill />
-          </View>
+      <View className="flex-1 bg-canvas">
+        <ScreenHeader title="Profile" trailing={<SyncingPill />} />
+        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
 
           {/* Identity */}
           <Animated.View entering={staggeredEnter(0)} className="items-center pt-4 pb-7">
@@ -86,14 +104,16 @@ export default function ProfileScreen() {
               {profile?.name || regNo || 'Student'}
             </Text>
             {profile?.name && regNo ? (
-              <Text className="text-muted mt-1" style={{ fontVariant: ['tabular-nums'] }}>
+              <Text className="text-muted mt-1" style={TABULAR}>
                 {regNo}
               </Text>
             ) : null}
-            <View className="mt-3 flex-row items-center rounded-full bg-surface-2 border border-border px-3 py-1">
-              <View className={`w-1.5 h-1.5 rounded-full mr-1.5 ${status === 'Active' ? 'bg-success' : 'bg-subtle'}`} />
-              <Text className="text-muted text-xs font-semibold">{status}</Text>
-            </View>
+            {status ? (
+              <View className="mt-3 flex-row items-center rounded-full bg-surface-2 border border-border px-3 py-1">
+                <View className={`w-1.5 h-1.5 rounded-full mr-1.5 ${/^active$/i.test(status) ? 'bg-success' : 'bg-subtle'}`} />
+                <Text className="text-muted text-xs font-semibold">{status}</Text>
+              </View>
+            ) : null}
           </Animated.View>
 
           {/* Appearance */}
@@ -126,7 +146,7 @@ export default function ProfileScreen() {
             <SectionLabel>Services & Finance</SectionLabel>
             <GroupedCard>
               <ListRow icon={Wallet} title="Fees & Bill" subtitle={feesSubtitle} onPress={() => pushOnce('/fees')} />
-              <ListRow icon={IdCard} title="Admit Cards" subtitle="Available in the next update" badge="Soon" />
+              <ListRow icon={IdCard} title="Admit Cards" subtitle={admitSubtitle} onPress={() => pushOnce('/admit-cards')} />
             </GroupedCard>
           </Animated.View>
 
@@ -153,7 +173,7 @@ export default function ProfileScreen() {
             </GroupedCard>
           </Animated.View>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </LayoutAnimationConfig>
   );
 }

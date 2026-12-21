@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { TABULAR } from '../../theme/tokens';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Redirect } from 'expo-router';
@@ -59,12 +60,16 @@ export default function LoginScreen() {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [updateRequired, setUpdateRequired] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const browserBar = useRef<SignInBrowserBarHandle>(null);
   const keyboardVisible = useKeyboardVisible();
 
   useEffect(() => {
-    checkLatestVersion().then(({ isLatest, latestVersion: latest }) => {
-      if (!isLatest) setLatestVersion(latest);
+    checkLatestVersion().then(({ isLatest, latestVersion: latest, isMajor }) => {
+      if (isLatest) return;
+      setLatestVersion(latest);
+      setUpdateRequired(isMajor);
     });
   }, []);
 
@@ -73,7 +78,8 @@ export default function LoginScreen() {
   }
 
   const busy = phase !== 'idle';
-  const view: LoginView = latestVersion ? 'update' : savedEmail && !useDifferentAccount ? 'reconnect' : 'fresh';
+  // A major update blocks sign-in; a minor or patch one can be skipped, so nobody is locked out before class.
+  const view: LoginView = latestVersion && (updateRequired || !updateDismissed) ? 'update' : savedEmail && !useDifferentAccount ? 'reconnect' : 'fresh';
 
   const closeWebView = (message = '') => {
     setPendingEmail(null);
@@ -97,11 +103,11 @@ export default function LoginScreen() {
     else if (step.kind === 'callback' || step.kind === 'signed-in') setPhase('finishing');
   };
 
-  const handleSignedIn = async () => {
+  const handleSignedIn = async (email: string) => {
     setPhase('finishing');
     try {
       await finishSignIn();
-      setSignedIn(pendingEmail!);
+      setSignedIn(email);
       setPendingEmail(null);
       router.replace('/home');
     } catch (err) {
@@ -164,20 +170,31 @@ export default function LoginScreen() {
                   <Animated.View key="update" entering={FADE_ENTER} exiting={FADE_EXIT}>
                     <SurfaceCard glow className="p-6">
                       <View className="self-start flex-row items-center rounded-full bg-surface-2 border border-border px-3 py-1 mb-4">
-                        <Text className="text-muted text-xs font-semibold" style={{ fontVariant: ['tabular-nums'] }}>
+                        <Text className="text-muted text-xs font-semibold" style={TABULAR}>
                           v{CURRENT_VERSION}
                         </Text>
                         <ArrowRight size={12} color={colors.muted} style={{ marginHorizontal: 6 }} />
-                        <Text className="text-foreground text-xs font-bold" style={{ fontVariant: ['tabular-nums'] }}>
+                        <Text className="text-foreground text-xs font-bold" style={TABULAR}>
                           v{latestVersion}
                         </Text>
                       </View>
-                      <Text className="text-foreground text-xl font-bold mb-2">Update required</Text>
+                      <Text className="text-foreground text-xl font-bold mb-2">{updateRequired ? 'Update required' : 'Update available'}</Text>
                       <Text className="text-muted leading-relaxed mb-6">
-                        This version of Sirius is out of date. Download the latest release to keep using the app.
+                        {updateRequired
+                          ? 'This version of Sirius is out of date. Download the latest release to keep using the app.'
+                          : 'A newer version of Sirius is out. You can update now or keep signing in with this one.'}
                       </Text>
                       {primaryCta('Download update', () => Linking.openURL(RELEASES_PAGE_URL), <Download size={18} color={colors.ctaFg} />)}
                     </SurfaceCard>
+                    {!updateRequired ? (
+                      <Pressable
+                        onPress={() => setUpdateDismissed(true)}
+                        accessibilityRole="button"
+                        className="self-center mt-5 px-3 py-2"
+                      >
+                        <Text className="text-muted font-medium">Continue to sign in</Text>
+                      </Pressable>
+                    ) : null}
                   </Animated.View>
                 )}
 
@@ -273,7 +290,10 @@ export default function LoginScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Modal visible={pendingEmail !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => closeWebView()}>
+      <Modal visible={pendingEmail !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => {
+        // Back is ignored while the session is being saved, so it can't cancel a sign-in that already worked.
+        if (phase !== 'finishing') closeWebView();
+      }}>
         <SafeAreaView edges={SHEET_EDGES} className="flex-1 bg-surface">
           <SignInBrowserBar
             ref={browserBar}
@@ -295,7 +315,7 @@ export default function LoginScreen() {
               <MicrosoftSignInWebView
                 email={pendingEmail}
                 onStepChange={handleStepChange}
-                onSignedIn={handleSignedIn}
+                onSignedIn={() => handleSignedIn(pendingEmail)}
                 onFailed={(message) => closeWebView(message)}
                 onPageLoadStart={(url) => browserBar.current?.start(url)}
                 onPageLoadEnd={() => browserBar.current?.finish()}

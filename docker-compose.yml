@@ -6,12 +6,17 @@ services:
     network_mode: host
     volumes:
       - .:/app
-      - node_modules_linux:/app/node_modules
+      # Gradle and NDK downloads, kept between builds.
+      - gradle_cache:/root/.gradle
+      - android_ndk:/opt/android-sdk/ndk
     working_dir: /app
     environment:
-      - PROFILE=${PROFILE:-development}
+      - PROFILE=${PROFILE:-preview}
+      # An Expo access token (expo.dev → Account settings → Access tokens), so the build can sign in.
+      - EXPO_TOKEN=${EXPO_TOKEN:-}
     stdin_open: true
     tty: true
 
 volumes:
-  node_modules_linux:
+  gradle_cache:
+  android_ndk:

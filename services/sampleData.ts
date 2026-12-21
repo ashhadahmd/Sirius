@@ -1,7 +1,5 @@
 import type { AttendanceData, ClassSlot, FeeSummary, LectureRecord, Subject, SubjectDetail, UserProfile } from './portal/types';
 
-export const USE_SAMPLE_DATA = __DEV__;
-
 export const SAMPLE_PROFILE: UserProfile = {
   regNo: '2023F-BCS-023',
   program: 'BCS',

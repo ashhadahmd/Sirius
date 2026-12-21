@@ -71,3 +71,33 @@ export const obsidian: ColorTokens = {
 };
 
 export const palettes = { paper, obsidian } as const;
+
+/** Corner radii. Everything uses borderCurve: 'continuous' (squircle corners). */
+export const RADIUS = {
+  /** Cards and grouped lists. */
+  card: 26,
+  /** Bottom sheet top corners. */
+  sheet: 30,
+};
+
+/** Padding inside a card that holds a corner-hugging control (buttons, inner tiles). */
+export const CARD_INSET = 16;
+
+/**
+ * Radius for a shape nested `inset` points inside one of radius `outer`, so both curves share a
+ * centre: R_inner = R_outer − d. A floor keeps tight insets from producing hard square corners.
+ */
+export function concentric(outer: number, inset: number, floor = 6): number {
+  return Math.max(outer - inset, floor);
+}
+
+/** Apple's minimum touch target, in points. */
+export const MIN_TAP = 44;
+
+/** hitSlop that grows a visible control of `size` points to the 44pt minimum. */
+export function tapSlop(size: number): number {
+  return Math.max(0, Math.ceil((MIN_TAP - size) / 2));
+}
+
+/** Figures that line up in columns and don't shift width as they change. */
+export const TABULAR = { fontVariant: ['tabular-nums' as const] };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { TABULAR } from '../theme/tokens';
 import { Text, View } from 'react-native';
 
 type Props = {
@@ -10,7 +11,6 @@ type Props = {
   size?: 'sm' | 'lg';
 };
 
-const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
 export function AttendanceStats({ total, present, absent, lateReg, size = 'sm' }: Props) {
   const valueClass = size === 'lg' ? 'text-xl font-bold' : 'text-base font-semibold';

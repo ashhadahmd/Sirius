@@ -1,4 +1,5 @@
 import React from 'react';
+import { TABULAR } from '../theme/tokens';
 import { pushOnce } from '../utils/navigation';
 import { Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
@@ -12,7 +13,6 @@ import { StatusPill } from './ui/StatusPill';
 import { SurfaceCard } from './ui/SurfaceCard';
 import { attendanceTone, ThresholdBar, toneColor } from './ui/ThresholdBar';
 
-const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
 /** "CS-401 · Sec D · 3 Cr" from whichever parts the portal provides. */
 export function courseEyebrow(subject: Pick<Subject, 'courseCode' | 'section' | 'creditHours'>): string {
@@ -21,7 +21,7 @@ export function courseEyebrow(subject: Pick<Subject, 'courseCode' | 'section' | 
     .join(' · ');
 }
 
-export const SubjectCard = ({ subject }: { subject: Subject }) => {
+export const SubjectCard = React.memo(function SubjectCard({ subject }: { subject: Subject }) {
   const { colors } = useTheme();
   const status = attendanceStatus(subject.present, subject.totalClasses);
   const meta = STATUS_META[status];
@@ -70,7 +70,7 @@ export const SubjectCard = ({ subject }: { subject: Subject }) => {
         <ThresholdBar percentage={marked ? subject.percentage : null} tone={tone} />
 
         {insight ? (
-          <Text className={`text-[13px] font-medium mt-1.5 ${status === 'short' ? 'text-danger' : 'text-warn'}`} numberOfLines={1}>
+          <Text className={`text-[13px] font-medium mt-1.5 ${status === 'short' ? 'text-danger' : status === 'atRisk' ? 'text-warn' : 'text-muted'}`} numberOfLines={1}>
             {insight}
           </Text>
         ) : null}
@@ -81,4 +81,4 @@ export const SubjectCard = ({ subject }: { subject: Subject }) => {
       </SurfaceCard>
     </PressableScale>
   );
-};
+});

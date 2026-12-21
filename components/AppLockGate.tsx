@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { Fingerprint, ScanFace } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSecurityStore } from '../store/useSecurityStore';
-import { signOutCompletely } from '../store/signOutCompletely';
+import { useSignOutStore } from '../store/useSignOutStore';
 import { waitForHydration } from '../store/hydration';
-import { authenticate, getBiometricSupport } from '../utils/biometrics';
-import { FADE_ENTER, FADE_EXIT } from '../theme/motion';
+import { authenticate, getBiometricSupport, isAuthenticating } from '../utils/biometrics';
+import { FADE_EXIT } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 import { AmbientGlow } from './ui/AmbientGlow';
 import { PressableScale } from './ui/PressableScale';
@@ -18,10 +17,14 @@ import { SiriusLogo } from './ui/SiriusLogo';
 const RELOCK_AFTER_MS = 60_000;
 
 const lockWanted = () => useSecurityStore.getState().biometricLock && useAuthStore.getState().isAuthenticated;
+const hydrated = () => useSecurityStore.persist.hasHydrated() && useAuthStore.persist.hasHydrated();
 
 export function AppLockGate() {
   const { colors } = useTheme();
-  const [locked, setLocked] = useState(false);
+  // Locked from the first frame when the stores are already loaded, so data never shows before the lock.
+  const [locked, setLocked] = useState(() => hydrated() && lockWanted());
+  // Hides the screen while the app is in the background, so the app switcher doesn't show private data.
+  const [covered, setCovered] = useState(false);
   const [label, setLabel] = useState('Face ID');
   const [busy, setBusy] = useState(false);
   const backgroundedAt = useRef<number | null>(null);
@@ -46,6 +49,10 @@ export function AppLockGate() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      // The biometric prompt itself makes the app inactive (and on some Android phones, background);
+      // covering the screen then would flash the cover behind the prompt.
+      if (state !== 'active' && !isAuthenticating()) setCovered(lockWanted());
+      if (state === 'active') setCovered(false);
       if (state === 'background') backgroundedAt.current = Date.now();
       else if (state === 'active' && backgroundedAt.current !== null) {
         const away = Date.now() - backgroundedAt.current;
@@ -67,11 +74,19 @@ export function AppLockGate() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked]);
 
-  if (!locked) return null;
+  if (!locked) {
+    if (!covered) return null;
+    return (
+      <View style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000 }]} className="bg-canvas items-center justify-center">
+        <SiriusLogo size={72} />
+      </View>
+    );
+  }
 
   const Icon = /face/i.test(label) ? ScanFace : Fingerprint;
+  // No fade in: the lock has to cover the screen at once. It fades out on unlock.
   return (
-    <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT} style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000 }]} className="bg-canvas items-center justify-center px-10">
+    <Animated.View exiting={FADE_EXIT} style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000 }]} className="bg-canvas items-center justify-center px-10">
       <AmbientGlow center={{ x: 0.5, y: 0.4 }} radius={0.6} />
       <SiriusLogo size={72} />
       <Text className="text-foreground text-xl font-bold mt-8">Sirius is locked</Text>
@@ -85,11 +100,7 @@ export function AppLockGate() {
       </PressableScale>
 
       <Pressable
-        onPress={async () => {
-          await signOutCompletely();
-          setLocked(false);
-          router.replace('/(auth)/login');
-        }}
+        onPress={() => useSignOutStore.getState().open()}
         accessibilityRole="button"
         className="mt-4 px-3 py-2"
       >

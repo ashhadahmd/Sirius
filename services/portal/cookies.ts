@@ -20,8 +20,9 @@ async function setPortalCookies(cookies: Cookie[]): Promise<void> {
         path: cookie.path || '/',
         domain: cookie.domain,
         expires: cookie.expires,
-        secure: true,
-        httpOnly: true,
+        // Android's cookie store doesn't report these flags; the portal's cookies are secure and HTTP-only.
+        secure: cookie.secure ?? true,
+        httpOnly: cookie.httpOnly ?? true,
         sameSite: cookie.sameSite ?? 'none',
       },
       WEBVIEW_STORE,
@@ -53,7 +54,7 @@ export async function renewPortalSession(signIn: () => Promise<boolean>): Promis
   for (const cookie of previous) {
     await CookieManager.set(
       PORTAL_ORIGIN,
-      { name: cookie.name, value: '', path: cookie.path || '/', domain: cookie.domain, expires: past, secure: true, httpOnly: true },
+      { name: cookie.name, value: '', path: cookie.path || '/', domain: cookie.domain, expires: past, secure: cookie.secure ?? true, httpOnly: cookie.httpOnly ?? true },
       WEBVIEW_STORE,
     ).catch(() => false);
   }

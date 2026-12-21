@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { TABULAR } from '../../theme/tokens';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { TIMING_CONFIG } from '../../theme/motion';
@@ -73,7 +74,7 @@ export function ThresholdBar({ percentage, tone = 'brand', height = 6, showThres
       {showThresholdLabel && (
         <View style={{ height: 16 }}>
           <View pointerEvents="none" style={{ position: 'absolute', left: `${ATTENDANCE_THRESHOLD}%`, width: LABEL_WIDTH, marginLeft: -LABEL_WIDTH / 2 }}>
-            <Text className="text-subtle text-[11px] text-center" style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="text-subtle text-[11px] text-center" style={TABULAR}>
               {ATTENDANCE_THRESHOLD}%
             </Text>
           </View>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { TABULAR } from '../theme/tokens';
 import { ActivityIndicator } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useAttendanceStore } from '../store/useAttendanceStore';
@@ -49,13 +50,13 @@ export function SyncingPill() {
       exiting={FADE_EXIT}
       layout={LAYOUT_TRANSITION}
       className="flex-row items-center rounded-full border px-3 py-1.5"
-      style={[{ width: 116, justifyContent: 'center' }, animatedStyle]}
+      style={[{ minWidth: 116, justifyContent: 'center' }, animatedStyle]}
     >
       <ActivityIndicator size="small" color={slow ? colors.warn : colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
       <CrossfadeText
         text={label}
         className={`ml-1 text-[11px] font-bold ${slow ? 'text-warn' : 'text-foreground'}`}
-        style={{ fontVariant: ['tabular-nums'] }}
+        style={TABULAR}
       />
     </Animated.View>
   );

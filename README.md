@@ -4,7 +4,7 @@
   <p><strong>The premium, high-performance attendance & academic tracker for SSUET.</strong></p>
   
   [![Version](https://img.shields.io/github/v/release/ashhadahmd/Sirius?label=Latest%20Release&color=147A5C)](https://github.com/ashhadahmd/Sirius/releases)
-  [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS-blue.svg)](https://github.com/ashhadahmd/Sirius)
+  [![Platform](https://img.shields.io/badge/Platform-Android-blue.svg)](https://github.com/ashhadahmd/Sirius)
 </div>
 
 ---
@@ -17,14 +17,17 @@
 
 ## ✨ Features
 
-- 📊 **Home at a Glance**: Overall attendance, your next class, outstanding fees and any course falling below 75%, the moment you open the app.
-- 🧾 **Course Attendance & Lecture Logs**: Every course with its percentage, how many classes you need to recover, and a class-by-class log of every lecture.
-- 🗓️ **Timetable**: Your week at a glance, with the class in progress and the next one highlighted.
-- 💳 **Fees & Bill Download**: Outstanding balance, due date and bill status, plus the official fee bill PDF for your bank (MCB or Meezan), downloaded right in the app.
+- 📊 **Home at a Glance**: Overall attendance, the class happening now or next, outstanding fees and any course falling below 75%, the moment you open the app.
+- 🧾 **Course Attendance & Lecture Logs**: Every course with its percentage, sorted by what needs attention first, plus a class-by-class log you can filter by absent, late or present.
+- 🧮 **Can Miss & What If**: See how many classes you can still miss and stay above 75%, or try attending or missing a few to see where you'd land.
+- 🗓️ **Timetable**: Your week at a glance, with room numbers, breaks, a live progress bar on the class in progress and a countdown to the next one. Tap a class to open its course.
+- 💳 **Fees, Installments & Bill Download**: Outstanding balance, due dates and each installment, plus the official fee bill PDF for your bank (MCB or Meezan), downloaded right in the app. Copy a bill number with one tap.
+- 🎫 **Admit Cards**: Download your exam admit cards as soon as they open.
+- 💾 **Saved PDFs**: Downloaded fee bills and admit cards open instantly, even offline. They're removed when you sign out.
 - 🔐 **Microsoft Sign-In**: Sign in with your SSUET Microsoft account. Sirius never sees or stores your password; if your portal session expires, it renews it silently.
-- 🫆 **App Lock**: Optionally unlock Sirius with your fingerprint or Face ID.
-- 📴 **Works Offline**: Your last synced data is always available, even without a connection.
-- 🔄 **Update Notifications**: Sirius tells you when a new release is out on GitHub.
+- 🫆 **App Lock**: Optionally unlock Sirius with your fingerprint or face.
+- 🔄 **Always Fresh**: Pull down on any screen to sync, and Sirius refreshes by itself while it's open. Your last synced data is always there, even without a connection.
+- 🔔 **Update Notifications**: Sirius tells you when a new release is out on GitHub, and you can check anytime from About.
 
 > **Privacy:** Your password and portal data never leave your phone; everything is read from the portal on-device.
 
@@ -43,9 +46,9 @@ Sirius relies on modern, cross-platform technologies to deliver a near-native ex
 If you want to contribute, audit the code, or build it yourself:
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v18+)
+- [Node.js](https://nodejs.org/) (v22 LTS)
 - [Expo CLI](https://docs.expo.dev/get-started/installation/)
-- An Android/iOS device or emulator with a Sirius development build (Expo Go is not supported: the app uses native modules)
+- An Android device or emulator with a Sirius development build (Expo Go is not supported: the app uses native modules)
 
 ### Installation
 
@@ -64,7 +67,11 @@ If you want to contribute, audit the code, or build it yourself:
    ```bash
    eas build --profile development --platform android
    ```
-   Or build locally with Docker: `PROFILE=development docker compose up`.
+   Or build it on your own computer with Docker, which doesn't use any EAS build quota. Create an Expo access token (expo.dev → Account settings → Access tokens) and add it to your shell profile once:
+   ```bash
+   echo 'export EXPO_TOKEN=<your token>' >> ~/.bashrc && source ~/.bashrc
+   ```
+   Then build an installable APK with `docker compose up`, or a development client with `PROFILE=development docker compose up`. The first build takes a while; later ones reuse the saved Gradle and NDK downloads. The APK lands in the project folder.
 
 4. **Start the bundler and launch**
    ```bash
@@ -73,7 +80,7 @@ If you want to contribute, audit the code, or build it yourself:
 
 ## 📥 Download
 
-The latest `.apk` for Android can always be found on the [Releases](https://github.com/ashhadahmd/Sirius/releases) page. The app will automatically notify you when a new release is published.
+The latest `Sirius.apk` for Android can always be found on the [Releases](https://github.com/ashhadahmd/Sirius/releases) page. The app will automatically notify you when a new release is published.
 
 ## 🤝 Support & Engineering
 

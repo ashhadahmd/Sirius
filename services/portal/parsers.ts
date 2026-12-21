@@ -1,12 +1,21 @@
 import { parse, type HTMLElement } from 'node-html-parser';
 import { PortalError } from './errors';
-import type { ClassSlot, FeeBank, FeeSummary, LectureRecord, UserProfile } from './types';
+import type { AdmitCard, ClassSlot, FeeBank, FeeInstallment, FeeSummary, LectureRecord, UserProfile } from './types';
 
 const clean = (s?: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
 const textOf = (el?: HTMLElement | null) => clean(el?.text);
 
+/** Just the page's <main>, without scripts or styles: the rest is site chrome that only costs parse time. */
+const withoutScripts = (html: string) => html.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, '');
+
+function mainHtml(html: string): string {
+  const start = html.search(/<main[\s>]/i);
+  const end = html.toLowerCase().lastIndexOf('</main>');
+  return withoutScripts(start >= 0 && end > start ? html.slice(start, end + 7) : html);
+}
+
 function mainOf(html: string, page: string): HTMLElement {
-  const root = parse(html);
+  const root = parse(mainHtml(html));
   const main = root.querySelector('main#main-content') ?? root.querySelector('main');
   if (!main) throw new PortalError(`Couldn't read the portal's ${page} page.`);
   return main;
@@ -37,6 +46,14 @@ export function isoDate(raw: string): string | undefined {
   return month < 0 ? undefined : `${m[3]}-${pad(month + 1)}-${pad(Number(m[1]))}`;
 }
 
+/** "10 Dec 2026 09:00" → "2026-12-10T09:00"; date-only input gives midnight. */
+export function isoDateTime(raw: string): string | undefined {
+  const date = isoDate(raw);
+  if (!date) return undefined;
+  const t = raw.match(/(\d{1,2}):(\d{2})(?!.*\d{1,2}:\d{2})/);
+  return `${date}T${t ? `${pad(Number(t[1]))}:${t[2]}` : '00:00'}`;
+}
+
 /** "08:50 - 09:40" → ["08:50", "09:40"]. */
 function timeRange(raw: string): [string, string] | null {
   const m = raw.match(/(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})/);
@@ -45,9 +62,10 @@ function timeRange(raw: string): [string, string] | null {
 
 /** "PKR 132,000" → { currency: "PKR", amount: 132000 }. */
 function money(raw: string): { currency: string; amount: number } | null {
-  const m = raw.match(/([A-Z]{3})?\s*([\d,]+(?:\.\d+)?)/);
+  // Only real currency codes count, so a label like "DUE 50,000" isn't read as a currency.
+  const m = raw.match(/(?:\b(PKR|USD|EUR|GBP|AED|SAR)\b)?\s*([\d,]+(?:\.\d+)?)/i);
   if (!m) return null;
-  return { currency: m[1] ?? 'PKR', amount: Number(m[2].replace(/,/g, '')) };
+  return { currency: m[1]?.toUpperCase() ?? 'PKR', amount: Number(m[2].replace(/,/g, '')) };
 }
 
 const toInt = (raw: string) => {
@@ -250,6 +268,7 @@ export function parseFees(html: string): FeeSummary {
     return { outstanding: 0, currency: 'PKR', billStatus: 'pending', registrationStatus: registration ? titleCase(registration) : undefined };
   }
 
+  const installments = parseInstallments(main);
   return {
     outstanding: amount?.amount ?? 0,
     currency: amount?.currency ?? 'PKR',
@@ -257,8 +276,49 @@ export function parseFees(html: string): FeeSummary {
     billNumber: details['fee bill number'] ?? details['bill number'],
     billStatus: /\bunpaid\b/i.test(billStatusText) ? 'generated' : /\bpaid\b/i.test(billStatusText) ? 'paid' : billStatusText ? 'generated' : undefined,
     registrationStatus: registration ? titleCase(registration) : undefined,
-    banks: parseFeeBillForm(html)?.banks,
+    banks: installments ? undefined : parseFeeBillForm(html)?.banks,
+    installments,
   };
+}
+
+/** The "Two installments" section, shown once a student opts to split the bill. */
+/** "… on or before 15 Jan 2026 …" or "Due 15 Jan 2026", whether or not a late fee is mentioned. */
+function dueDateOf(notes: string[]): string | undefined {
+  for (const note of notes) {
+    const after = note.split(/on or before|\bdue(?: date)?:?/i)[1];
+    const iso = after ? isoDate(after) : undefined;
+    if (iso) return iso;
+  }
+  return undefined;
+}
+
+function parseInstallments(main: HTMLElement): FeeInstallment[] | undefined {
+  const section = main.querySelector('.cw-installments');
+  if (!section) return undefined;
+  const out: FeeInstallment[] = [];
+  for (const card of section.querySelectorAll('.cw-card')) {
+    const number = toInt(textOf(card.querySelector('.cw-between strong')));
+    const price = money(textOf(card.querySelector('.cw-big')));
+    if (!number || !price) continue;
+    const notes = card.querySelectorAll('.cw-muted').map(textOf);
+    const late = notes.find((n) => /\bafter it\b/i.test(n));
+    const lateAmount = late?.match(/,\s*[A-Z]{3}\s*([\d,]+)\s+after/i)?.[1];
+    const target = card.querySelector('[data-bs-target]')?.getAttribute('data-bs-target')?.replace(/^#/, '');
+    const form = target ? parseFormIn(section.querySelector(`[id="${target}"]`)) : null;
+    out.push({
+      number,
+      status: /\bunpaid\b/i.test(textOf(card.querySelector('.status-chip'))) ? 'unpaid' : 'paid',
+      amount: price.amount,
+      currency: price.currency,
+      billNumber: notes.find((n) => /^[A-Z]{2,}\d{6,}$/.test(n)),
+      dueDate: dueDateOf(notes),
+      lateAmount: lateAmount ? Number(lateAmount.replace(/,/g, '')) : undefined,
+      validUntil: isoDate(notes.find((n) => /valid up to/i.test(n)) ?? ''),
+      feeBillId: form?.fields.feeBillId,
+      banks: form?.banks.length ? form.banks : undefined,
+    });
+  }
+  return out.length ? out.sort((a, b) => a.number - b.number) : undefined;
 }
 
 export type FeeBillForm = {
@@ -269,9 +329,15 @@ export type FeeBillForm = {
   banks: FeeBank[];
 };
 
-export function parseFeeBillForm(html: string): FeeBillForm | null {
-  const root = parse(html);
-  const form = root.querySelector('form[data-download-form]') ?? root.querySelector('form[action*="FeeBill"]');
+/** The bill-download form for a voucher: the given feeBillId, else the page's first one. */
+export function parseFeeBillForm(html: string, feeBillId?: string): FeeBillForm | null {
+  // The whole page, not just <main>: the download form can sit in a modal outside it.
+  const forms = parse(withoutScripts(html)).querySelectorAll('form[data-download-form], form[action*="FeeBill"]').map(parseFormIn);
+  return forms.find((f) => f && (!feeBillId || f.fields.feeBillId === feeBillId)) ?? null;
+}
+
+function parseFormIn(scope: HTMLElement | null): FeeBillForm | null {
+  const form = scope?.tagName === 'FORM' ? scope : (scope?.querySelector('form[data-download-form]') ?? scope?.querySelector('form[action*="FeeBill"]'));
   const action = form?.getAttribute('action');
   if (!form || !action) return null;
   const fields: Record<string, string> = {};
@@ -286,4 +352,26 @@ export function parseFeeBillForm(html: string): FeeBillForm | null {
     if (id && name) banks.push({ id, name });
   }
   return { action, fields, banks };
+}
+
+/** Admit cards page: one card per exam whose download period is set. */
+export function parseAdmitCards(html: string): AdmitCard[] {
+  const main = mainOf(html, 'admit cards');
+  if (!/admit card/i.test(textOf(main.querySelector('.page-heading')))) throw new PortalError("Couldn't read your admit cards from the portal.");
+  const cards: AdmitCard[] = [];
+  for (const card of main.querySelectorAll('section.content-card')) {
+    const href = card.querySelector('a[href*="/AdmitCard/"]')?.getAttribute('href');
+    const id = href?.match(/\/AdmitCard\/(\d+)/i)?.[1];
+    if (!href || !id) continue;
+    const details = labelled(card, 'dl > div', 'dt', 'dd');
+    cards.push({
+      id,
+      exam: textOf(card.querySelector('.bill-brand strong')) || 'Exam',
+      status: textOf(card.querySelector('.bill-brand span')),
+      availableFrom: isoDateTime(details['download from'] ?? ''),
+      availableUntil: isoDateTime(details['download until'] ?? ''),
+      downloadUrl: href,
+    });
+  }
+  return cards;
 }

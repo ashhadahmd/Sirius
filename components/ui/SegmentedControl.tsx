@@ -16,12 +16,13 @@ type Props<T extends string> = {
 };
 
 const INSET = 3;
+const BORDER = 1;
 
 export function SegmentedControl<T extends string>({ options, value, onChange, accessibilityLabel, estimatedWidth }: Props<T>) {
   const { colors } = useTheme();
   const [measured, setMeasured] = useState<number | null>(null);
   const width = measured ?? estimatedWidth ?? 0;
-  const segmentWidth = width ? (width - INSET * 2) / options.length : 0;
+  const segmentWidth = width ? (width - BORDER * 2 - INSET * 2) / options.length : 0;
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const translateX = useSharedValue(index * segmentWidth);
   const lastIndex = useRef(index);

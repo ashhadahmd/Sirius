@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import * as Sharing from 'expo-sharing';
 import type { File } from 'expo-file-system';
 import { ChevronRight, CircleAlert, CircleCheck, FileText, Share2, X } from 'lucide-react-native';
 import type { FeeBank } from '../services/portal/types';
-import { downloadFeeBill, type FeeBillStep } from '../services/portal/feeBill';
+import { cachedFeeBill, downloadFeeBill, type FeeBillStep } from '../services/portal/feeBill';
+import { useFeeStore } from '../store/useFeeStore';
+import { TABULAR } from '../theme/tokens';
+import { StatusPill } from './ui/StatusPill';
 import { PortalError } from '../services/portal/errors';
 import { FADE_ENTER } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
@@ -14,8 +16,28 @@ import { GroupedCard } from './ui/GroupedList';
 import { BottomSheet } from './ui/BottomSheet';
 import { PressableScale } from './ui/PressableScale';
 import { SiriusLoader } from './ui/SiriusLoader';
+import { openPdf, sharePdf } from '../utils/pdf';
 
-type Phase = { kind: 'choose' } | { kind: 'working'; step: FeeBillStep } | { kind: 'done'; file: File } | { kind: 'error'; message: string; bankId: string };
+type Phase =
+  | { kind: 'choose' }
+  | { kind: 'working'; step: FeeBillStep; since: number }
+  | { kind: 'done'; file: File; bankId: string; saved: boolean }
+  | { kind: 'error'; message: string; bankId: string };
+
+/** Seconds since `since`, ticking once a second while shown. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return (
+    <Text className="text-subtle text-xs mt-2" style={TABULAR} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}
+    </Text>
+  );
+}
 
 const STEP_TEXT: Record<FeeBillStep, { title: string; detail?: string }> = {
   requesting: { title: 'Requesting your bill…' },
@@ -23,27 +45,21 @@ const STEP_TEXT: Record<FeeBillStep, { title: string; detail?: string }> = {
   downloading: { title: 'Downloading…' },
 };
 
-const PDF = { mimeType: 'application/pdf', title: 'Fee bill' };
-
-async function shareBill(file: File) {
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: PDF.mimeType, UTI: 'com.adobe.pdf', dialogTitle: PDF.title });
-}
-
-async function openBill(file: File) {
-  try {
-    await file.preview(PDF);
-  } catch {
-    await shareBill(file).catch(() => {});
-  }
-}
+const PDF_TITLE = 'Fee bill';
+const shareBill = (file: File) => sharePdf(file, PDF_TITLE);
+const openBill = (file: File) => openPdf(file, PDF_TITLE);
 
 type Props = {
   visible: boolean;
   banks: FeeBank[];
+  /** The installment voucher to download; omit for the full bill. */
+  installment?: { number: number; feeBillId?: string };
+  /** Identifies the voucher's saved copies (feeBillKey). */
+  billKey: string;
   onClose: () => void;
 };
 
-export function FeeBillSheet({ visible, banks, onClose }: Props) {
+export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: Props) {
   const { colors } = useTheme();
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' });
   const controller = useRef<AbortController | null>(null);
@@ -54,15 +70,41 @@ export function FeeBillSheet({ visible, banks, onClose }: Props) {
   }, [visible]);
   useEffect(() => () => controller.current?.abort(), []);
 
+  const lastBankId = useFeeStore((s) => s.lastBankId);
+  // Recomputed each time the sheet opens, so a bill saved in an earlier visit shows as Saved.
+  const saved = useMemo(
+    () => (visible ? new Set(banks.filter((b) => cachedFeeBill(billKey, b.id)).map((b) => b.id)) : new Set<string>()),
+    [visible, banks, billKey, phase.kind === 'done'],
+  );
+  const ordered = useMemo(() => {
+    const last = banks.find((b) => b.id === lastBankId);
+    return last ? [last, ...banks.filter((b) => b !== last)] : banks;
+  }, [banks, lastBankId]);
+
+  const pick = (bankId: string) => {
+    const file = cachedFeeBill(billKey, bankId);
+    if (!file) return start(bankId);
+    // Already on the phone: open it straight away; a fresh copy is one tap from the done view.
+    useFeeStore.getState().setLastBankId(bankId);
+    setPhase({ kind: 'done', file, bankId, saved: true });
+    openBill(file);
+  };
+
   const start = async (bankId: string) => {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    setPhase({ kind: 'working', step: 'requesting' });
+    setPhase({ kind: 'working', step: 'requesting', since: Date.now() });
     try {
-      const file = await downloadFeeBill(bankId, { signal: abort.signal, onStep: (step) => !abort.signal.aborted && setPhase({ kind: 'working', step }) });
+      const file = await downloadFeeBill(bankId, {
+        feeBillId: installment?.feeBillId,
+        billKey,
+        signal: abort.signal,
+        onStep: (step) => !abort.signal.aborted && setPhase((p) => ({ kind: 'working', step, since: p.kind === 'working' ? p.since : Date.now() })),
+      });
       if (abort.signal.aborted) return;
-      setPhase({ kind: 'done', file });
+      useFeeStore.getState().setLastBankId(bankId);
+      setPhase({ kind: 'done', file, bankId, saved: false });
       openBill(file);
     } catch (error) {
       if (abort.signal.aborted) return;
@@ -80,7 +122,7 @@ export function FeeBillSheet({ visible, banks, onClose }: Props) {
   return (
     <BottomSheet visible={visible} onClose={close} surface="canvas" backdropLabel={working ? 'Cancel download' : 'Close'}>
       <View className="flex-row items-center mb-4">
-        <Text className="flex-1 text-foreground text-lg font-bold">{phase.kind === 'choose' ? 'Choose a bank' : 'Fee bill'}</Text>
+        <Text className="flex-1 text-foreground text-lg font-bold">{phase.kind === 'choose' ? 'Choose a bank' : installment ? `Installment ${installment.number}` : 'Fee bill'}</Text>
         <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={working ? 'Cancel download' : 'Close'} hitSlop={10} className="w-9 h-9 rounded-full bg-surface-2 items-center justify-center">
           <X size={18} color={colors.muted} />
         </Pressable>
@@ -88,25 +130,37 @@ export function FeeBillSheet({ visible, banks, onClose }: Props) {
 
       {phase.kind === 'choose' && (
         <Animated.View entering={FADE_ENTER}>
-          <Text className="text-muted text-sm mb-4 leading-5">Your bill is printed with the bank you'll pay at.</Text>
+          <Text className="text-muted text-sm mb-4 leading-5">{installment ? `Installment ${installment.number} is` : 'Your bill is'} printed with the bank you'll pay at.</Text>
           <GroupedCard>
-            {banks.map((bank) => (
-              <PressableScale
-                key={bank.id}
-                onPress={() => start(bank.id)}
-                scaleTo={0.985}
-                accessibilityLabel={bankDisplayName(bank.name)}
-                accessibilityHint="Downloads your fee bill for this bank"
-              >
-                <View className="flex-row items-center px-4 py-3 min-h-[60px]">
-                  <BankBadge name={bank.name} />
-                  <Text className="flex-1 ml-3 text-foreground text-[15px] font-medium" numberOfLines={1}>
-                    {bankDisplayName(bank.name)}
-                  </Text>
-                  <ChevronRight size={18} color={colors.subtle} />
-                </View>
-              </PressableScale>
-            ))}
+            {ordered.map((bank) => {
+              const isSaved = saved.has(bank.id);
+              const lastUsed = bank.id === lastBankId;
+              return (
+                <PressableScale
+                  key={bank.id}
+                  onPress={() => pick(bank.id)}
+                  scaleTo={0.985}
+                  accessibilityLabel={[bankDisplayName(bank.name), lastUsed && 'last used', isSaved && 'saved on this phone'].filter(Boolean).join(', ')}
+                  accessibilityHint={isSaved ? 'Opens the saved bill' : 'Downloads your fee bill for this bank'}
+                >
+                  <View className="flex-row items-center px-4 py-3 min-h-[60px]">
+                    <BankBadge name={bank.name} />
+                    <View className="flex-1 ml-3">
+                      <Text className="text-foreground text-[15px] font-medium" numberOfLines={1}>
+                        {bankDisplayName(bank.name)}
+                      </Text>
+                      {lastUsed ? <Text className="text-subtle text-xs mt-0.5">Last used</Text> : null}
+                    </View>
+                    {isSaved ? (
+                      <View className="mr-2">
+                        <StatusPill label="Saved" tone="success" dot={false} />
+                      </View>
+                    ) : null}
+                    <ChevronRight size={18} color={colors.subtle} />
+                  </View>
+                </PressableScale>
+              );
+            })}
           </GroupedCard>
         </Animated.View>
       )}
@@ -116,6 +170,7 @@ export function FeeBillSheet({ visible, banks, onClose }: Props) {
           <SiriusLoader size={56} />
           <Text className="text-foreground text-[15px] font-semibold mt-4 text-center">{STEP_TEXT[phase.step].title}</Text>
           {STEP_TEXT[phase.step].detail ? <Text className="text-muted text-[13px] mt-1 text-center">{STEP_TEXT[phase.step].detail}</Text> : null}
+          {phase.step === 'preparing' ? <Elapsed since={phase.since} /> : null}
         </Animated.View>
       )}
 
@@ -123,12 +178,18 @@ export function FeeBillSheet({ visible, banks, onClose }: Props) {
         <Animated.View entering={FADE_ENTER}>
           <View className="items-center py-4">
             <CircleCheck size={40} color={colors.success} strokeWidth={1.75} />
-            <Text className="text-foreground text-[15px] font-semibold mt-3">Your fee bill is ready</Text>
+            <Text className="text-foreground text-[15px] font-semibold mt-3">{installment ? `Installment ${installment.number} is ready` : 'Your fee bill is ready'}</Text>
+            {phase.saved ? <Text className="text-muted text-[13px] mt-1">Saved on this phone</Text> : null}
           </View>
           <View className="flex-row gap-3 mt-4">
             <SheetButton label="Open bill" icon={FileText} primary onPress={() => openBill(phase.file)} />
             <SheetButton label="Share" icon={Share2} onPress={() => shareBill(phase.file).catch(() => {})} />
           </View>
+          {phase.saved ? (
+            <Pressable onPress={() => start(phase.bankId)} accessibilityRole="button" className="self-center mt-3 px-3 py-3">
+              <Text className="text-muted font-medium">Download fresh copy</Text>
+            </Pressable>
+          ) : null}
         </Animated.View>
       )}
 

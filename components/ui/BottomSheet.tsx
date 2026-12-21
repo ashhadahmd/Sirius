@@ -11,9 +11,11 @@ type Props = {
   surface?: 'canvas' | 'surface';
   /** Label for the dimmed backdrop, which closes the sheet when tapped. */
   backdropLabel?: string;
+  /** Stacking order; raise it for a sheet that must cover the lock screen (1000). */
+  zIndex?: number;
 };
 
-export function BottomSheet({ visible, onClose, children, surface = 'surface', backdropLabel = 'Close' }: Props) {
+export function BottomSheet({ visible, onClose, children, surface = 'surface', backdropLabel = 'Close', zIndex = 900 }: Props) {
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
@@ -26,7 +28,7 @@ export function BottomSheet({ visible, onClose, children, surface = 'surface', b
   }, [visible, onClose]);
 
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 900, elevation: 900 }]}>
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex, elevation: zIndex }]}>
       {visible && (
         <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT} style={StyleSheet.absoluteFill}>
           <Pressable className="flex-1 bg-black/40" onPress={onClose} accessibilityRole="button" accessibilityLabel={backdropLabel} />

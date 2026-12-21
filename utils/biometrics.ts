@@ -29,12 +29,20 @@ export async function getBiometricSupport(): Promise<BiometricSupport> {
   }
 }
 
+let prompting = 0;
+
+/** True while the system biometric prompt is up; it takes the app out of the 'active' state. */
+export const isAuthenticating = () => prompting > 0;
+
 export async function authenticate(promptMessage: string): Promise<boolean> {
+  prompting += 1;
   try {
     const result = await LocalAuthentication.authenticateAsync({ promptMessage, cancelLabel: 'Cancel', disableDeviceFallback: false });
     return result.success;
   } catch {
     return false;
+  } finally {
+    prompting -= 1;
   }
 }
 

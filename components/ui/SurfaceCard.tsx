@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, type ViewProps } from 'react-native';
 import { AmbientGlow } from './AmbientGlow';
+import { RADIUS } from '../../theme/tokens';
 
-export const CARD_RADIUS = 22;
+export const CARD_RADIUS = RADIUS.card;
 
 type Props = ViewProps & {
   className?: string;

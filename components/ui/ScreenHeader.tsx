@@ -1,4 +1,5 @@
 import React, { useRef, type ReactNode } from 'react';
+import { TABULAR } from '../../theme/tokens';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
@@ -43,7 +44,7 @@ export function ScreenHeader({ title, variant = 'large', trailing, subtitle, eye
         </PressableScale>
         <View className="flex-1">
           {eyebrow ? (
-            <Text className="text-subtle text-[11px] font-semibold uppercase tracking-wider" style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+            <Text className="text-subtle text-[11px] font-semibold uppercase tracking-wider" style={TABULAR} numberOfLines={1}>
               {eyebrow}
             </Text>
           ) : null}

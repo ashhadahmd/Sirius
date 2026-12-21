@@ -1,9 +1,15 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { tapSlop, TABULAR } from '../theme/tokens';
+import { SyncDot, SyncStatus } from '../components/SyncStatus';
+import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { useIsFocused } from 'expo-router';
+import { useAppActive } from '../utils/appState';
+import { SkeletonCard, useFirstSync } from '../components/ui/Skeleton';
 import { pushOnce } from '../utils/navigation';
 import { useTabs } from './tabs';
 import { UpdateBanner } from '../components/UpdateBanner';
+import { AdmitCardBanner, ShareBanner } from '../components/HomeBanners';
 import { Linking, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { ChevronRight, ExternalLink, TriangleAlert } from 'lucide-react-native';
 import { PORTAL_ORIGIN } from '../services/portal/config';
@@ -18,11 +24,13 @@ import { StatusPill } from '../components/ui/StatusPill';
 import { SurfaceCard } from '../components/ui/SurfaceCard';
 import { ATTENDANCE_THRESHOLD, classesNeeded, summariseAttendance, type AttendanceSummary, type StatusTone } from '../utils/attendance';
 import { formatAmount, formatPercent } from '../utils/format';
-import { formatEyebrowDate, formatShortDate, todayClasses, useNow } from '../utils/time';
+import { dayProgress, formatDuration, formatEyebrowDate, formatShortDate, minutesOf } from '../utils/time';
+import { useNow } from '../utils/clock';
+import { feeStatus } from '../utils/fees';
+import { Amount } from '../components/ui/Amount';
 import { LAYOUT_TRANSITION, staggeredEnter } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 
-const TABULAR = { fontVariant: ['tabular-nums' as const] };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 'es'}`;
 
 type Chip = { label: string; tone: StatusTone };
@@ -39,7 +47,11 @@ function ringTone(percentage: number): 'brand' | 'warn' | 'danger' {
 }
 
 function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
-  const { goTo } = useTabs();
+  const { goTo, index } = useTabs();
+  // The sheen only runs while Home is the screen in front of the student.
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const sheen = focused && index === 0 && active;
   const chip = heroChip(summary);
   const shortCount = summary?.short.length ?? 0;
   const atRiskCount = summary?.atRisk.length ?? 0;
@@ -79,7 +91,7 @@ function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
             <Text className="text-muted text-[13px] leading-[18px] mt-0.5">Shows up once the portal publishes attendance.</Text>
           )}
         </View>
-        <CircularProgress percentage={summary?.percentage ?? 0} radius={38} strokeWidth={7} tone={summary ? ringTone(summary.percentage) : 'brand'} hideLabel />
+        <CircularProgress percentage={summary?.percentage ?? 0} radius={38} strokeWidth={7} tone={summary ? ringTone(summary.percentage) : 'brand'} hideLabel sheen={sheen} />
       </View>
     </SurfaceCard>
   );
@@ -95,6 +107,9 @@ function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
     </PressableScale>
   );
 }
+
+/** Shared by the tiles and their loading placeholders, so nothing shifts when data arrives. */
+const BENTO_MIN_HEIGHT = 124;
 
 function BentoTile({
   eyebrow,
@@ -115,10 +130,12 @@ function BentoTile({
 }) {
   return (
     <PressableScale onPress={onPress} accessibilityLabel={a11yLabel} accessibilityHint={a11yHint} style={{ flex: 1 }}>
-      <SurfaceCard className="flex-1 p-4 justify-between" style={{ minHeight: 124 }}>
+      <SurfaceCard className="flex-1 p-4 justify-between" style={{ minHeight: BENTO_MIN_HEIGHT }}>
         <View>
           <View className="flex-row items-center">
-            <Text className="text-subtle text-[11px] font-semibold uppercase tracking-wider">{eyebrow}</Text>
+            <Text className="flex-shrink text-subtle text-[11px] font-semibold uppercase tracking-wider" style={TABULAR} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {eyebrow}
+            </Text>
             {eyebrowDot ? <View className={`w-1.5 h-1.5 rounded-full ml-1.5 ${eyebrowDot}`} /> : null}
           </View>
           <View className="mt-2">{children}</View>
@@ -131,9 +148,11 @@ function BentoTile({
   );
 }
 
+const classesLeft = (n: number) => (n === 0 ? 'Last class today' : `${plural(n, 'class')} left`);
+
 function NextClassTile({ slots }: { slots: ClassSlot[] | null }) {
   const now = useNow();
-  const { today, next, ongoing } = todayClasses(slots ?? [], now);
+  const { today, current, following, left, started } = dayProgress(slots ?? [], now);
   const { goTo } = useTabs();
   const open = () => goTo('timetable');
 
@@ -147,7 +166,8 @@ function NextClassTile({ slots }: { slots: ClassSlot[] | null }) {
     );
   }
 
-  if (!next) {
+  const shown = current ?? following;
+  if (!shown) {
     const message = today.length ? 'Done for today' : 'No classes today';
     return (
       <BentoTile eyebrow="Today" footer={today.length ? 'No more classes today' : 'Enjoy the break'} onPress={open} a11yLabel={message} a11yHint="Opens your timetable">
@@ -158,21 +178,30 @@ function NextClassTile({ slots }: { slots: ClassSlot[] | null }) {
     );
   }
 
-  const time = `${next.start} – ${next.end}`;
+  const live = shown === current;
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const away = live ? minutesOf(shown.end) - mins : minutesOf(shown.start) - mins;
+  // The countdown only while it's useful: during the class, or within the hour before the next one.
+  const countdown = live ? `${formatDuration(away)} left` : away <= 60 ? `in ${formatDuration(away)}` : '';
+  const eyebrow = [live ? 'Now' : started ? 'Up next' : 'Next class', countdown].filter(Boolean).join(' · ');
+  // Before the day starts: the day's total. Once it has: what's still to come after the class shown.
+  const footer = !started ? `${plural(today.length, 'class')} today` : classesLeft(live ? left : left - 1);
+  const time = `${shown.start} – ${shown.end}`;
   return (
     <BentoTile
-      eyebrow={ongoing ? 'Now' : 'Next class'}
-      eyebrowDot={ongoing ? 'bg-success' : undefined}
-      footer={`${plural(today.length, 'class')} today`}
+      eyebrow={eyebrow}
+      eyebrowDot={live ? 'bg-success' : undefined}
+      footer={footer}
       onPress={open}
-      a11yLabel={`${ongoing ? 'Now' : 'Next class'}: ${next.courseName}, ${time}. ${plural(today.length, 'class')} today`}
+      a11yLabel={`${eyebrow}: ${shown.courseName}${shown.room ? `, room ${shown.room}` : ''}, ${time}. ${footer}`}
       a11yHint="Opens your timetable"
     >
       <Text className="text-foreground text-xl font-bold tracking-tight" style={TABULAR} numberOfLines={1} adjustsFontSizeToFit>
         {time}
       </Text>
       <Text className="text-muted text-[13px] mt-0.5" numberOfLines={1}>
-        {next.courseName}
+        {shown.room ? <Text className="text-foreground font-semibold">{shown.room} · </Text> : null}
+        {shown.courseName}
       </Text>
     </BentoTile>
   );
@@ -189,7 +218,8 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
     );
   }
 
-  if (fees.billStatus === 'pending') {
+  const status = feeStatus(fees);
+  if (status.kind === 'pending') {
     return (
       <BentoTile eyebrow="Fees" footer="Bill not generated yet" onPress={open} a11yLabel="Fees: bill not generated yet" a11yHint="Opens fee details">
         <Text className="text-foreground text-xl font-bold tracking-tight">Pending</Text>
@@ -197,7 +227,7 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
     );
   }
 
-  if (fees.outstanding <= 0) {
+  if (status.kind !== 'due') {
     return (
       <BentoTile eyebrow="Fees" footer="Nothing due" onPress={open} a11yLabel="Fees: clear, nothing due" a11yHint="Opens fee details">
         <Text className="text-success text-xl font-bold tracking-tight">Clear</Text>
@@ -205,21 +235,19 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
     );
   }
 
-  const amount = formatAmount(fees.outstanding);
-  const footer = fees.dueDate ? `Unpaid · Due ${formatShortDate(fees.dueDate).replace(/ \d{4}$/, '')}` : 'Bill generated';
+  const { amount: owed, installment: next, dueDate: due, overdue } = status;
+  const dueText = due ? `Due ${formatShortDate(due).replace(/ \d{4}$/, '')}` : '';
+  const footer = next ? [`Installment ${next.number}`, dueText].filter(Boolean).join(' · ') : due ? `Unpaid · ${dueText}` : 'Bill generated';
   return (
     <BentoTile
       eyebrow="Fees"
-      eyebrowDot="bg-warn"
+      eyebrowDot={overdue ? 'bg-danger' : 'bg-warn'}
       footer={footer}
       onPress={open}
-      a11yLabel={`Fees outstanding: ${fees.currency} ${amount}. ${footer}`}
+      a11yLabel={`Fees outstanding: ${status.currency} ${formatAmount(owed)}. ${footer}`}
       a11yHint="Opens fee details"
     >
-      <Text className="text-foreground text-xl font-bold tracking-tight" style={TABULAR} numberOfLines={1} adjustsFontSizeToFit>
-        <Text className="text-muted text-[13px] font-semibold">{fees.currency} </Text>
-        {amount}
-      </Text>
+      <Amount amount={owed} currency={status.currency} />
     </BentoTile>
   );
 }
@@ -270,7 +298,7 @@ export default function HomeScreen() {
   const timetable = useTimetable();
   const fees = useFeeSummary();
   const { colors } = useTheme();
-  const now = useNow(60_000);
+  const now = useNow();
 
   const regNo = profile?.regNo || (email ? email.split('@')[0].toUpperCase() : '');
   const title = profile?.name || regNo || 'Welcome';
@@ -281,13 +309,16 @@ export default function HomeScreen() {
     profile?.section && `Sec ${profile.section}`,
   ].filter(Boolean);
 
-  const summary = attendance?.subjects.length ? summariseAttendance(attendance.subjects) : null;
+  const summary = useMemo(() => (attendance?.subjects.length ? summariseAttendance(attendance.subjects) : null), [attendance]);
   const needsAttention = !!summary && (summary.short.length > 0 || summary.atRisk.length > 0);
+  // Only ask to share once the app has shown real data.
+  const hasData = !!attendance?.subjects.length;
+  const firstSync = useFirstSync();
 
   return (
     <LayoutAnimationConfig skipEntering>
-      <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}>
+      <View className="flex-1 bg-canvas">
+        <ScrollView refreshControl={<SyncRefreshControl />} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}>
           {/* Header */}
           <Animated.View entering={staggeredEnter(0)} className="flex-row items-center pt-4 pb-5">
             <View className="flex-1 mr-3">
@@ -304,20 +335,33 @@ export default function HomeScreen() {
               )}
             </View>
             <SyncingPill />
-            <PressableScale onPress={() => goTo('profile')} accessibilityLabel="Open profile" style={{ marginLeft: 12, borderRadius: 999 }}>
+            <PressableScale onPress={() => goTo('profile')} accessibilityLabel="Open profile" hitSlop={tapSlop(38)} style={{ marginLeft: 12, borderRadius: 999 }}>
               <Avatar size={38} name={profile?.name} uri={profile?.profilePicture} />
             </PressableScale>
           </Animated.View>
 
           <Animated.View layout={LAYOUT_TRANSITION} className="gap-3">
             <UpdateBanner />
+            <AdmitCardBanner now={now} />
             <Animated.View entering={staggeredEnter(1)}>
-              <HeroCard summary={summary} />
+              {firstSync && !summary ? <SkeletonCard lines={2} figure height={150} /> : <HeroCard summary={summary} />}
             </Animated.View>
 
             <Animated.View entering={staggeredEnter(2)} className="flex-row gap-3">
-              <NextClassTile slots={timetable} />
-              <FeesTile fees={fees} />
+              {firstSync && !timetable ? (
+                <View className="flex-1">
+                  <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
+                </View>
+              ) : (
+                <NextClassTile slots={timetable} />
+              )}
+              {firstSync && !fees ? (
+                <View className="flex-1">
+                  <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
+                </View>
+              ) : (
+                <FeesTile fees={fees} />
+              )}
             </Animated.View>
 
             {needsAttention && summary && (
@@ -328,25 +372,30 @@ export default function HomeScreen() {
 
             <Animated.View entering={staggeredEnter(4)} layout={LAYOUT_TRANSITION}>
               <SurfaceCard className="flex-row items-center px-4 py-3">
-                <View className="w-2 h-2 rounded-full bg-success mr-3" />
-                <Text className="flex-1 text-foreground text-sm font-medium mr-3" numberOfLines={1}>
-                  IEMS Student Portal
-                </Text>
+                <SyncDot now={now} />
+                <View className="flex-1 mr-3">
+                  <Text className="text-foreground text-sm font-medium" numberOfLines={1}>
+                    IEMS Student Portal
+                  </Text>
+                  <SyncStatus now={now} />
+                </View>
                 <PressableScale
                   onPress={() => Linking.openURL(PORTAL_ORIGIN)}
                   accessibilityLabel="Open the portal in your browser"
                   hitSlop={10}
                 >
-                  <View className="flex-row items-center rounded-full bg-surface-2 border border-border px-3 py-2">
+                  <View className="flex-row items-center rounded-full bg-surface-2 border border-border px-4 py-2">
                     <Text className="text-foreground text-xs font-semibold mr-1.5">Open</Text>
                     <ExternalLink size={13} color={colors.foreground} />
                   </View>
                 </PressableScale>
               </SurfaceCard>
             </Animated.View>
+
+            {hasData && <ShareBanner />}
           </Animated.View>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </LayoutAnimationConfig>
   );
 }

@@ -17,8 +17,13 @@ function isNewer(remote: string, current: string): boolean {
   return false;
 }
 
-/** Fails open: on network errors the app is treated as up to date. */
-export async function checkLatestVersion(): Promise<{ isLatest: boolean; latestVersion: string }> {
+const majorOf = (version: string) => parseInt(version.split('.')[0], 10) || 0;
+
+/**
+ * Fails open: on network errors the app is treated as up to date. `isMajor` is a newer first number
+ * (2.x → 3.0), the only kind of update that stops a student from signing in.
+ */
+export async function checkLatestVersion(): Promise<{ isLatest: boolean; latestVersion: string; isMajor: boolean }> {
   const currentVersion = CURRENT_VERSION;
   try {
     const controller = new AbortController();
@@ -29,8 +34,9 @@ export async function checkLatestVersion(): Promise<{ isLatest: boolean; latestV
     }).finally(() => clearTimeout(timer));
     const { tag_name } = await res.json();
     const latestVersion = String(tag_name).replace(/^v/, '');
-    return { isLatest: !isNewer(latestVersion, currentVersion), latestVersion };
+    const isLatest = !isNewer(latestVersion, currentVersion);
+    return { isLatest, latestVersion, isMajor: !isLatest && majorOf(latestVersion) > majorOf(currentVersion) };
   } catch {
-    return { isLatest: true, latestVersion: currentVersion };
+    return { isLatest: true, latestVersion: currentVersion, isMajor: false };
   }
 }

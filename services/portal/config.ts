@@ -8,6 +8,7 @@ export const PORTAL_PATHS = {
   attendance: '/student/Attendance',
   timetable: '/student/Timetable',
   fees: '/student/FeeBill',
+  admitCards: '/student/AdmitCards',
   signInByEmail: '/MicrosoftAccount/SignInByEmail',
   microsoftCallback: '/MicrosoftAccount/Callback',
 } as const;

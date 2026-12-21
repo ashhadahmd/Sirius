@@ -1,4 +1,5 @@
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
+import { cachedPdf, cacheFile, safeName, writePdf } from '../../utils/pdfCache';
 import { portalRequest } from './client';
 import { PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS } from './config';
 import { PortalError } from './errors';
@@ -12,6 +13,10 @@ const MAX_WAIT_MS = 5 * 60_000;
 export type FeeBillStep = 'requesting' | 'preparing' | 'downloading';
 
 type Options = {
+  /** Which voucher to download when the bill is split into installments. */
+  feeBillId?: string;
+  /** Names the saved copy; see feeBillKey. */
+  billKey?: string;
   signal?: AbortSignal;
   onStep?: (step: FeeBillStep) => void;
 };
@@ -57,10 +62,19 @@ const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : `${PORTAL_O
 
 const isPdf = (base64: string) => base64.startsWith('JVBER'); // "%PDF"
 
-export async function downloadFeeBill(bankId: string, { signal, onStep }: Options = {}): Promise<File> {
+/** What identifies one voucher: the installment's id, else the bill number. */
+export const feeBillKey = (billNumber?: string, feeBillId?: string) => safeName(feeBillId ? `i${feeBillId}` : billNumber || 'current');
+
+/** One saved PDF per voucher and bank, so picking another bank never overwrites the first. */
+const feeBillName = (billKey: string, bankId: string) => `Fee bill ${billKey} ${safeName(bankId)}`;
+
+/** The voucher for this bank if it was downloaded before. */
+export const cachedFeeBill = (billKey: string, bankId: string) => cachedPdf(feeBillName(billKey, bankId));
+
+export async function downloadFeeBill(bankId: string, { feeBillId, billKey, signal, onStep }: Options = {}): Promise<File> {
   onStep?.('requesting');
   const page = await portalRequest(PORTAL_PATHS.fees, { signal });
-  const form = parseFeeBillForm(page.html);
+  const form = parseFeeBillForm(page.html, feeBillId);
   if (!form) throw new PortalError('There is no fee bill to download right now.');
   if (!form.banks.some((b) => b.id === bankId)) throw new PortalError('That bank is no longer available for your bill. Please pick another.');
 
@@ -90,17 +104,15 @@ export async function downloadFeeBill(bankId: string, { signal, onStep }: Option
 
   onStep?.('downloading');
   const url = absolute(downloadUrl);
-  const billNo = form.fields.feeBillNo?.replace(/[^\w-]/g, '');
-  const file = new File(Paths.cache, `Fee bill${billNo ? ` ${billNo}` : ''}.pdf`);
-  if (file.exists) file.delete();
+  const name = feeBillName(billKey ?? feeBillKey(form.fields.feeBillNo, feeBillId), bankId);
 
   if (parseUrl(url)?.host === PORTAL_HOST) {
     const res = await portalRequest(url, { binary: true, signal });
     if (!isPdf(res.html)) throw new PortalError('The portal sent something other than a PDF. Please try again.');
-    file.create();
-    file.write(res.html, { encoding: 'base64' });
-  } else {
-    await File.downloadFileAsync(url, file, { idempotent: true });
+    return writePdf(name, res.html);
   }
+  const file = cacheFile(name);
+  if (file.exists) file.delete();
+  await File.downloadFileAsync(url, file, { idempotent: true });
   return file;
 }

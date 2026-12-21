@@ -2,16 +2,30 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { classifySignInUrl } from './auth';
 import { BridgeRequest, BridgeResponse, bridgeFetch, isCloudflareChallenge, reloadBridge } from './bridge';
 import { renewPortalSession } from './cookies';
-import { PortalError, SessionExpiredError } from './errors';
+import { BridgeInterruptedError, PortalError, SessionExpiredError } from './errors';
 import { requestSilentSignIn } from './reauth';
 
 export type PortalPage = BridgeResponse;
 
+/**
+ * Sends a request, once more if the portal page reloaded under it (another request's Cloudflare check
+ * or sign-in renewal). The retry waits for the reloaded page. Only GETs are re-sent: a POST may
+ * already have reached the portal.
+ */
+async function send(path: string, options: BridgeRequest): Promise<PortalPage> {
+  try {
+    return await bridgeFetch(path, options);
+  } catch (error) {
+    if (!(error instanceof BridgeInterruptedError) || (options.method ?? 'GET') !== 'GET') throw error;
+    return bridgeFetch(path, options);
+  }
+}
+
 async function request(path: string, options: BridgeRequest): Promise<PortalPage> {
-  let page = await bridgeFetch(path, options);
+  let page = await send(path, options);
   if (isCloudflareChallenge(page)) {
     reloadBridge();
-    page = await bridgeFetch(path, options);
+    page = await send(path, options);
   }
   if (isCloudflareChallenge(page)) {
     throw new PortalError('The portal is running a security check. Please try again shortly.');

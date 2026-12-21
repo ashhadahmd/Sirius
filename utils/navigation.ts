@@ -1,6 +1,6 @@
 import { router, type Href } from 'expo-router';
 
-const PUSH_LOCK_FALLBACK_MS = 1000;
+const PUSH_LOCK_FALLBACK_MS = 450;
 
 let lockedUntil = 0;
 let pagerDragging = false;
