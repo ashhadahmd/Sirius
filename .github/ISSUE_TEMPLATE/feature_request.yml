@@ -1,0 +1,16 @@
+name: Suggest a feature
+description: An idea that would make Sirius more useful.
+title: "Idea: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      placeholder: Remind me 10 minutes before each class.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: How would it help you?
