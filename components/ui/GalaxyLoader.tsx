@@ -357,6 +357,49 @@ function StarGlow({ size }: { size: number }) {
   );
 }
 
+/** The backdrop's sky moves at this fraction of the galaxy's pace: calmer, for a card that's always on screen. */
+const BACKDROP_PACE = 2;
+
+/**
+ * The pull-to-refresh galaxy as a backdrop for a card: the same nebula, stars and shooting stars,
+ * at half the pace, with room for text on top. Everything stops while `playing` is false (the card's
+ * screen isn't in front) and stays still with Reduce Motion.
+ */
+export function GalaxyBackdrop({ playing }: { playing: boolean }) {
+  const lite = useLiteMotion();
+  const nebulaId = useGradientId('backdrop');
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const animate = playing && !lite;
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (!size || size.width !== width || size.height !== height) setSize({ width, height });
+  };
+  return (
+    <View pointerEvents="none" onLayout={onLayout} style={StyleSheet.absoluteFill}>
+      {/* The galaxy's nebula, stop for stop. */}
+      <Svg style={StyleSheet.absoluteFill}>
+        <Defs>
+          <RadialGradient id={nebulaId} cx="50%" cy="45%" rx="65%" ry="75%">
+            <Stop offset="0" stopColor="#7B61FF" stopOpacity={0.24} />
+            <Stop offset="0.45" stopColor="#4285F4" stopOpacity={0.18} />
+            <Stop offset="0.75" stopColor="#2DD4BF" stopOpacity={0.07} />
+            <Stop offset="1" stopColor="#2DD4BF" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${nebulaId})`} />
+      </Svg>
+      {BANDS.map((_, i) => (
+        <StarBand key={i} band={i} animate={animate} pace={BACKDROP_PACE} />
+      ))}
+      {size && animate
+        ? METEORS.map(([x, y, delay, gap], i) => (
+            <Meteor key={i} x={x} y={y} width={size.width} height={size.height} delay={delay * BACKDROP_PACE} gap={gap * BACKDROP_PACE * 1.5} duration={1100 * 1.4} />
+          ))
+        : null}
+    </View>
+  );
+}
+
 function Whisper({ text }: { text: string }) {
   return (
     <Text style={[TABULAR, { color: STARLIGHT_DIM, fontSize: 11, letterSpacing: 0.6 }]} numberOfLines={1}>

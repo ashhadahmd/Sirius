@@ -11,6 +11,8 @@ import { pushOnce } from '../utils/navigation';
 import { useTabs } from './tabs';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { AdmitCardBanner, ShareBanner } from '../components/HomeBanners';
+import { FreeTimeCard } from '../components/FreeTimeCard';
+import { WeekWrapped } from '../components/WeekWrapped';
 import { Linking, ScrollView, Text, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { ChevronRight, ExternalLink, TriangleAlert } from 'lucide-react-native';
@@ -295,7 +297,11 @@ function AlertStrip({ short, atRisk }: { short: Subject[]; atRisk: Subject[] }) 
 }
 
 export default function HomeScreen() {
-  const { goTo } = useTabs();
+  const { goTo, index: tabIndex } = useTabs();
+  // The Wrapped card only moves on by itself while Home is in front of the student.
+  const focused = useIsFocused();
+  const appActive = useAppActive();
+  const homeInFront = focused && tabIndex === 0 && appActive;
   const email = useAuthStore((s) => s.email);
   const profile = useProfile();
   const attendance = useAttendance();
@@ -389,6 +395,18 @@ export default function HomeScreen() {
                 <AlertStrip short={summary.short} atRisk={summary.atRisk} />
               </Animated.View>
             )}
+
+            {timetable && !firstLaunchOffline ? (
+              <Animated.View entering={staggeredEnter(3)} layout={LAYOUT_TRANSITION}>
+                <FreeTimeCard slots={timetable} onPress={() => goTo('timetable')} />
+              </Animated.View>
+            ) : null}
+
+            {timetable && timetable.length > 0 && !firstLaunchOffline ? (
+              <Animated.View entering={staggeredEnter(4)} layout={LAYOUT_TRANSITION}>
+                <WeekWrapped slots={timetable} subjects={attendance?.subjects ?? []} playing={homeInFront} />
+              </Animated.View>
+            ) : null}
 
             <Animated.View entering={staggeredEnter(4)} layout={LAYOUT_TRANSITION}>
               <SurfaceCard className="flex-row items-center px-4 py-3">
