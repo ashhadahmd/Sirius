@@ -13,6 +13,7 @@ import { WelcomeSheet } from '../components/WelcomeSheet';
 import { SCREEN_ANIMATION } from '../theme/motion';
 import { releaseNavigationLock } from '../utils/navigation';
 import * as SplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
 import { useTheme } from '../theme/useTheme';
 import '../store/useThemeStore';
 import { startNetworkMonitor } from '../store/useNetworkStore';
@@ -23,6 +24,11 @@ export default function RootLayout() {
   const { colorScheme } = useColorScheme();
   const { isDark, colors } = useTheme();
   useEffect(() => startNetworkMonitor(), []);
+  // The window behind the app (seen for a frame during transitions, the keyboard, or coming back to
+  // the app) matches the app's own background in whichever theme is showing.
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.canvas).catch(() => {});
+  }, [colors.canvas]);
 
   const base = isDark ? DarkTheme : DefaultTheme;
   const navTheme = {

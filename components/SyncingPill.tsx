@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TABULAR } from '../theme/tokens';
-import { ActivityIndicator, View } from 'react-native';
-import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Check, GlobeOff, WifiOff } from 'lucide-react-native';
 import { useAttendanceStore } from '../store/useAttendanceStore';
 import { useNetworkStore } from '../store/useNetworkStore';
@@ -80,11 +80,10 @@ export function SyncingPill() {
     warnAmount.value = withTiming(warn ? 1 : 0, TIMING_CONFIG.color);
   }, [warn]);
 
-  const { surface2, warnSoft, border, warn: warnColor } = colors;
-  const animatedStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(warnAmount.value, [0, 1], [surface2, warnSoft]),
-    borderColor: interpolateColor(warnAmount.value, [0, 1], [border, warnColor]),
-  }), [surface2, warnSoft, border, warnColor]);
+  // The amber "Portal is slow" tint fades in as a layer on top. The pill's own colours stay fixed:
+  // an animated colour on a view with entering/layout animations can show black on Android while
+  // those run (when the pill appears or its label changes width). Opacity is safe there.
+  const warnStyle = useAnimatedStyle(() => ({ opacity: warnAmount.value }));
 
   // While a sync on a limited network stalls, "No internet" is the honest reason, not "Portal is slow".
   const mode: Mode | null = offline ? 'offline' : limited && (!syncing || slow) ? 'limited' : syncing ? 'syncing' : justSynced ? 'done' : null;
@@ -100,8 +99,12 @@ export function SyncingPill() {
       exiting={FADE_EXIT}
       layout={LAYOUT_TRANSITION}
       className="flex-row items-center rounded-full border px-3 py-1.5"
-      style={[{ minWidth: PILL_MIN_WIDTH, justifyContent: 'center' }, animatedStyle]}
+      style={{ minWidth: PILL_MIN_WIDTH, justifyContent: 'center', backgroundColor: colors.surface2, borderColor: colors.border }}
     >
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { margin: -1, borderRadius: 999, borderWidth: 1, backgroundColor: colors.warnSoft, borderColor: colors.warn }, warnStyle]}
+      />
       {/* Keyed by mode so the icon crossfades in with its label. A fixed slot (the spinner's size) keeps the label still. */}
       <Animated.View key={mode} entering={FADE_ENTER} style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
         {mode === 'offline' ? (
