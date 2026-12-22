@@ -89,7 +89,8 @@ function StarBand({ band, animate, pace = 1 }: { band: number; animate: boolean;
     opacity: opacity.value,
   }));
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+    // Cached as one GPU texture on Android: twinkling only changes its opacity, never its contents.
+    <Animated.View pointerEvents="none" renderToHardwareTextureAndroid style={[StyleSheet.absoluteFill, style]}>
       {STARS.filter((s) => s[4] === band).map(([x, y, size, tint]) => (
         <View
           key={`${x}-${y}`}
@@ -122,7 +123,7 @@ function Meteor({ x, y, width, height, delay, gap, duration = 1100, tint = PALE_
     transform: [{ translateX: x * width }, { translateY: y * height }, { rotate: METEOR_ANGLE }, { translateX: progress.value * travel }],
   }));
   return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: METEOR_LENGTH, height: 2 }, style]}>
+    <Animated.View pointerEvents="none" renderToHardwareTextureAndroid style={[{ position: 'absolute', left: 0, top: 0, width: METEOR_LENGTH, height: 2 }, style]}>
       <Svg width={METEOR_LENGTH} height={2}>
         <Defs>
           <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">

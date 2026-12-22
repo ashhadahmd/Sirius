@@ -12,6 +12,14 @@ services:
     working_dir: /app
     environment:
       - PROFILE=${PROFILE:-preview}
+      # Which phone processors to compile native code for. Real phones are ARM: x86 is only for
+      # emulators and Chromebooks, so it's left out (half the native compile, a smaller APK).
+      # For a quick test build on a 64-bit phone (any phone from the last ~7 years), run with
+      # ARCHS=arm64-v8a: about a quarter of the native compile of the old four-processor build.
+      - ORG_GRADLE_PROJECT_reactNativeArchitectures=${ARCHS:-armeabi-v7a,arm64-v8a}
+      # Gradle: reuse compiled Java/Kotlin from earlier builds (kept in the gradle_cache volume), build
+      # modules side by side, and give it enough memory not to stall (this laptop has 30 GB).
+      - GRADLE_OPTS=-Dorg.gradle.caching=true -Dorg.gradle.parallel=true -Dorg.gradle.jvmargs=-Xmx6g
       # An Expo access token (expo.dev → Account settings → Access tokens), so the build can sign in.
       - EXPO_TOKEN=${EXPO_TOKEN:-}
     stdin_open: true
