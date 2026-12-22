@@ -1,11 +1,13 @@
 import React from 'react';
 import { TABULAR } from '../theme/tokens';
-import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { GalaxyPull } from '../components/GalaxyPull';
+import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { pushOnce } from '../utils/navigation';
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
-import { CalendarRange, Fingerprint, GraduationCap, Hash, IdCard, Info, LogOut, Mail, ScanFace, Wallet } from 'lucide-react-native';
+import { CalendarRange, Fingerprint, GraduationCap, Hash, IdCard, Info, LogOut, Mail, ScanFace, Share2, Wallet } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
+import { SHARE_MESSAGE } from '../services/updateService';
 import { useFeeSummary, useProfile } from '../store/selectors';
 import { formatAmount } from '../utils/format';
 import { formatShortDate } from '../utils/time';
@@ -92,8 +94,9 @@ export default function ProfileScreen() {
   return (
     <LayoutAnimationConfig skipEntering>
       <View className="flex-1 bg-canvas">
-        <ScreenHeader title="Profile" trailing={<SyncingPill />} />
-        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+        <GalaxyPull scope="profile" header={<ScreenHeader title="Profile" trailing={<SyncingPill />} />}>
+          {(pull) => (
+        <PullScrollView {...pull} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
 
           {/* Identity */}
           <Animated.View entering={staggeredEnter(0)} className="items-center pt-4 pb-7">
@@ -145,7 +148,7 @@ export default function ProfileScreen() {
           <Animated.View entering={staggeredEnter(3)} className="mb-6">
             <SectionLabel>Services & Finance</SectionLabel>
             <GroupedCard>
-              <ListRow icon={Wallet} title="Fees & Bill" subtitle={feesSubtitle} onPress={() => pushOnce('/fees')} />
+              <ListRow icon={Wallet} title="Fees & Bills" subtitle={feesSubtitle} onPress={() => pushOnce('/fees')} />
               <ListRow icon={IdCard} title="Admit Cards" subtitle={admitSubtitle} onPress={() => pushOnce('/admit-cards')} />
             </GroupedCard>
           </Animated.View>
@@ -168,11 +171,20 @@ export default function ProfileScreen() {
                   />
                 }
               />
+              <ListRow
+                icon={Share2}
+                title="Share with classmates"
+                subtitle="Send them the Sirius website"
+                trailing="none"
+                onPress={() => Share.share({ message: SHARE_MESSAGE }).catch(() => {})}
+              />
               <ListRow icon={Info} title="About & Source" onPress={() => pushOnce('/about')} />
               <ListRow icon={LogOut} title="Sign out" destructive trailing="none" onPress={handleSignOut} />
             </GroupedCard>
           </Animated.View>
-        </ScrollView>
+        </PullScrollView>
+          )}
+        </GalaxyPull>
       </View>
     </LayoutAnimationConfig>
   );

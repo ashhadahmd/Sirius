@@ -1,9 +1,11 @@
 import React, { useMemo } from 'react';
 import { tapSlop, TABULAR } from '../theme/tokens';
 import { SyncDot, SyncStatus } from '../components/SyncStatus';
-import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { GalaxyPull } from '../components/GalaxyPull';
+import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { useIsFocused } from 'expo-router';
 import { useAppActive } from '../utils/appState';
+import { useLiteMotion } from '../utils/liteMotion';
 import { SkeletonCard, useFirstSync } from '../components/ui/Skeleton';
 import { pushOnce } from '../utils/navigation';
 import { useTabs } from './tabs';
@@ -18,13 +20,14 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useAttendance, useFeeSummary, useProfile, useTimetable } from '../store/selectors';
 import { CircularProgress } from '../components/CircularProgress';
 import { SyncingPill } from '../components/SyncingPill';
+import { OfflineEmptyState, useFirstLaunchOffline } from '../components/OfflineEmptyState';
 import { Avatar } from '../components/ui/Avatar';
 import { PressableScale } from '../components/ui/PressableScale';
 import { StatusPill } from '../components/ui/StatusPill';
 import { SurfaceCard } from '../components/ui/SurfaceCard';
 import { ATTENDANCE_THRESHOLD, classesNeeded, summariseAttendance, type AttendanceSummary, type StatusTone } from '../utils/attendance';
 import { formatAmount, formatPercent } from '../utils/format';
-import { dayProgress, formatDuration, formatEyebrowDate, formatShortDate, minutesOf } from '../utils/time';
+import { dayProgress, formatDuration, formatDueDate, formatEyebrowDate, minutesOf } from '../utils/time';
 import { useNow } from '../utils/clock';
 import { feeStatus } from '../utils/fees';
 import { Amount } from '../components/ui/Amount';
@@ -51,7 +54,8 @@ function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
   // The sheen only runs while Home is the screen in front of the student.
   const focused = useIsFocused();
   const active = useAppActive();
-  const sheen = focused && index === 0 && active;
+  const lite = useLiteMotion();
+  const sheen = focused && index === 0 && active && !lite;
   const chip = heroChip(summary);
   const shortCount = summary?.short.length ?? 0;
   const atRiskCount = summary?.atRisk.length ?? 0;
@@ -236,7 +240,7 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
   }
 
   const { amount: owed, installment: next, dueDate: due, overdue } = status;
-  const dueText = due ? `Due ${formatShortDate(due).replace(/ \d{4}$/, '')}` : '';
+  const dueText = due ? `${overdue ? 'Was due' : 'Due'} ${formatDueDate(due)}` : '';
   const footer = next ? [`Installment ${next.number}`, dueText].filter(Boolean).join(' · ') : due ? `Unpaid · ${dueText}` : 'Bill generated';
   return (
     <BentoTile
@@ -309,16 +313,24 @@ export default function HomeScreen() {
     profile?.section && `Sec ${profile.section}`,
   ].filter(Boolean);
 
-  const summary = useMemo(() => (attendance?.subjects.length ? summariseAttendance(attendance.subjects) : null), [attendance]);
+  // No classes held yet (start of semester) reads as pending, not a red 0%.
+  const summary = useMemo(() => {
+    if (!attendance?.subjects.length) return null;
+    const s = summariseAttendance(attendance.subjects);
+    return s.total > 0 ? s : null;
+  }, [attendance]);
   const needsAttention = !!summary && (summary.short.length > 0 || summary.atRisk.length > 0);
   // Only ask to share once the app has shown real data.
   const hasData = !!attendance?.subjects.length;
   const firstSync = useFirstSync();
+  const firstLaunchOffline = useFirstLaunchOffline();
 
   return (
     <LayoutAnimationConfig skipEntering>
       <View className="flex-1 bg-canvas">
-        <ScrollView refreshControl={<SyncRefreshControl />} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}>
+        <GalaxyPull scope="home">
+          {(pull) => (
+        <PullScrollView {...pull} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}>
           {/* Header */}
           <Animated.View entering={staggeredEnter(0)} className="flex-row items-center pt-4 pb-5">
             <View className="flex-1 mr-3">
@@ -343,26 +355,34 @@ export default function HomeScreen() {
           <Animated.View layout={LAYOUT_TRANSITION} className="gap-3">
             <UpdateBanner />
             <AdmitCardBanner now={now} />
-            <Animated.View entering={staggeredEnter(1)}>
-              {firstSync && !summary ? <SkeletonCard lines={2} figure height={150} /> : <HeroCard summary={summary} />}
-            </Animated.View>
+            {firstLaunchOffline ? (
+              <Animated.View entering={staggeredEnter(1)}>
+                <OfflineEmptyState reason={firstLaunchOffline} />
+              </Animated.View>
+            ) : (
+              <>
+                <Animated.View entering={staggeredEnter(1)}>
+                  {firstSync && !summary ? <SkeletonCard lines={2} figure height={150} /> : <HeroCard summary={summary} />}
+                </Animated.View>
 
-            <Animated.View entering={staggeredEnter(2)} className="flex-row gap-3">
-              {firstSync && !timetable ? (
-                <View className="flex-1">
-                  <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
-                </View>
-              ) : (
-                <NextClassTile slots={timetable} />
-              )}
-              {firstSync && !fees ? (
-                <View className="flex-1">
-                  <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
-                </View>
-              ) : (
-                <FeesTile fees={fees} />
-              )}
-            </Animated.View>
+                <Animated.View entering={staggeredEnter(2)} className="flex-row gap-3">
+                  {firstSync && !timetable ? (
+                    <View className="flex-1">
+                      <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
+                    </View>
+                  ) : (
+                    <NextClassTile slots={timetable} />
+                  )}
+                  {firstSync && !fees ? (
+                    <View className="flex-1">
+                      <SkeletonCard lines={2} height={BENTO_MIN_HEIGHT} />
+                    </View>
+                  ) : (
+                    <FeesTile fees={fees} />
+                  )}
+                </Animated.View>
+              </>
+            )}
 
             {needsAttention && summary && (
               <Animated.View entering={staggeredEnter(3)} layout={LAYOUT_TRANSITION}>
@@ -394,7 +414,9 @@ export default function HomeScreen() {
 
             {hasData && <ShareBanner />}
           </Animated.View>
-        </ScrollView>
+        </PullScrollView>
+          )}
+        </GalaxyPull>
       </View>
     </LayoutAnimationConfig>
   );

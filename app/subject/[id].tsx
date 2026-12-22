@@ -8,11 +8,12 @@ import { Minus, Plus, TriangleAlert } from 'lucide-react-native';
 import type { LectureRecord, Subject, SubjectDetail } from '../../services/portal/types';
 import { useAttendanceStore } from '../../store/useAttendanceStore';
 import { useSubjectDetails } from '../../store/selectors';
-import { SyncRefreshControl } from '../../components/SyncRefreshControl';
+import { GalaxyPull } from '../../components/GalaxyPull';
+import { FlatList as PullFlatList } from 'react-native-gesture-handler';
 import { AttendanceRow } from '../../components/AttendanceRow';
 import { AttendanceStats } from '../../components/AttendanceStats';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
-import { SiriusLoader } from '../../components/ui/SiriusLoader';
+import { GalaxyLoader } from '../../components/ui/GalaxyLoader';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { CARD_RADIUS, SurfaceCard } from '../../components/ui/SurfaceCard';
 import { attendanceTone, ThresholdBar, toneColor } from '../../components/ui/ThresholdBar';
@@ -64,7 +65,7 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
       <Text className="text-foreground text-[13px] font-semibold" style={TABULAR} accessibilityLabel={`${label}: ${value}`}>
         {label} {value}
       </Text>
-      {button(Plus, value + 1, `One more ${label.toLowerCase()}`, false)}
+      {button(Plus, value + 1, `One more ${label.toLowerCase()}`, value >= 99)}
     </View>
   );
 }
@@ -248,7 +249,9 @@ export default function SubjectDetailScreen() {
   }, [id]);
 
   const lectures = detail?.lectures ?? [];
-  const shown = useMemo(() => (filter === 'all' ? lectures : lectures.filter((l) => l.status === filter)), [lectures, filter]);
+  // A sync can empty the chosen status; fall back to All so the pills don't vanish with nothing shown.
+  const activeFilter: LogFilter = filter === 'all' || lectures.some((l) => l.status === filter) ? filter : 'all';
+  const shown = useMemo(() => (activeFilter === 'all' ? lectures : lectures.filter((l) => l.status === activeFilter)), [lectures, activeFilter]);
   const last = shown.length - 1;
 
   const header = subject ? (
@@ -264,17 +267,20 @@ export default function SubjectDetailScreen() {
           {lectures.length} {lectures.length === 1 ? 'class' : 'classes'}
         </Text>
       </View>
-      <LogFilters lectures={lectures} filter={filter} onChange={setFilter} />
+      <LogFilters lectures={lectures} filter={activeFilter} onChange={setFilter} />
     </>
   ) : undefined;
+
+  const screenHeader = <ScreenHeader variant="back" eyebrow={subject?.courseCode} title={subject?.name ?? 'Course'} />;
 
   return (
     <LayoutAnimationConfig skipEntering>
       <Screen>
-        <ScreenHeader variant="back" eyebrow={subject?.courseCode} title={subject?.name ?? 'Course'} />
-
         {detail && subject ? (
-          <FlatList
+          <GalaxyPull scope="subject" header={screenHeader}>
+            {(pull) => (
+          <PullFlatList
+            {...pull}
             data={shown}
             keyExtractor={(record, index) => `${record.date}-${record.classNumber ?? index}`}
             ListHeaderComponent={header}
@@ -303,23 +309,24 @@ export default function SubjectDetailScreen() {
             initialNumToRender={12}
             maxToRenderPerBatch={12}
             windowSize={5}
-            refreshControl={<SyncRefreshControl />}
             contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40 }}
             showsVerticalScrollIndicator={false}
           />
+            )}
+          </GalaxyPull>
         ) : (
+          <>
+          {screenHeader}
           <View className="px-5 pt-1">
             {syncing ? (
-              <View className="items-center justify-center py-20">
-                <SiriusLoader size={56} />
-                <Text className="text-muted mt-4 text-sm">Syncing details…</Text>
-              </View>
+              <GalaxyLoader variant="card" title="Syncing course details…" />
             ) : (
               <SurfaceCard className="p-6 items-center">
                 <Text className="text-muted text-center">This course's details aren't available yet.</Text>
               </SurfaceCard>
             )}
           </View>
+          </>
         )}
       </Screen>
     </LayoutAnimationConfig>

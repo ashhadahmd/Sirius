@@ -7,20 +7,26 @@ import {
   attachBridge,
   BRIDGE_READY_PROBE,
   handleBridgeMessage,
+  isBridgeReady,
+  markBridgeError,
   markBridgeLoading,
+  reloadBridge,
 } from '../services/portal/bridge';
 import { restoreSavedSession } from '../services/portal/auth';
 import { useAuthStore } from '../store/useAuthStore';
+import { useNetworkStore } from '../store/useNetworkStore';
 
 /** Lets Home's entrance play before the WebView starts up and competes for the first frames. */
 const MOUNT_DELAY_MS = 380;
 
 /**
- * Mounts the hidden portal page only while signed in, after a short delay and once saved cookies are
- * back, so it loads signed in. Requests made before then wait for it (bridgeFetch → waitUntilReady).
+ * Mounts the hidden portal page only while signed in and not offline, after a short delay and once
+ * saved cookies are back, so it loads signed in. Requests made before then wait for it
+ * (bridgeFetch → waitUntilReady). Offline it's unmounted: no dead error page holding memory.
  */
 export function PortalBridgeHost() {
   const signedIn = useAuthStore((s) => s.isAuthenticated);
+  const offline = useNetworkStore((s) => s.status === 'offline');
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -36,13 +42,22 @@ export function PortalBridgeHost() {
     };
   }, [signedIn]);
 
-  return signedIn && ready ? <BridgeWebView /> : null;
+  return signedIn && ready && !offline ? <BridgeWebView /> : null;
 }
 
 function BridgeWebView() {
   const ref = useRef<WebViewHandle>(null);
 
   useEffect(() => attachBridge((js) => ref.current?.injectJavaScript(js)), []);
+
+  // A drop shorter than the offline debounce keeps this mounted; if the page died meanwhile, reload it.
+  useEffect(
+    () =>
+      useNetworkStore.subscribe((s, prev) => {
+        if (s.status === 'online' && prev.status !== 'online' && !isBridgeReady()) reloadBridge();
+      }),
+    [],
+  );
 
   return (
     <View {...HIDDEN_WEBVIEW_PROPS} style={HIDDEN_WEBVIEW_STYLE}>
@@ -52,6 +67,12 @@ function BridgeWebView() {
         injectedJavaScript={BRIDGE_READY_PROBE}
         onMessage={(e) => handleBridgeMessage(e.nativeEvent.data)}
         onLoadStart={markBridgeLoading}
+        onError={(e) => {
+          // A cancelled load (we navigated away ourselves) isn't a failure.
+          const { code, description } = e.nativeEvent;
+          if (code === -999 || /ERR_ABORTED/i.test(description ?? '')) return;
+          markBridgeError();
+        }}
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
         incognito={false}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TABULAR } from '../theme/tokens';
-import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { GalaxyPull } from '../components/GalaxyPull';
+import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -11,6 +12,7 @@ import { SubjectCard } from '../components/SubjectCard';
 import { SyncingPill } from '../components/SyncingPill';
 import { useTabs } from './tabs';
 import { EmptyState } from '../components/ui/EmptyState';
+import { OfflineEmptyState, useFirstLaunchOffline } from '../components/OfflineEmptyState';
 import { SkeletonList, useFirstSync } from '../components/ui/Skeleton';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { attendanceStatus, classesNeeded, type AttendanceStatus } from '../utils/attendance';
@@ -80,6 +82,7 @@ export default function CoursesScreen() {
   const subjectDetails = useSubjectDetails();
   const [selected, setSelected] = useState<Filter>('all');
   const firstSync = useFirstSync();
+  const firstLaunchOffline = useFirstLaunchOffline();
 
   const params = useTabs().coursesParams;
   useEffect(() => {
@@ -107,10 +110,17 @@ export default function CoursesScreen() {
   return (
     <LayoutAnimationConfig skipEntering>
       <View className="flex-1 bg-canvas">
-        <ScreenHeader title="Courses" trailing={<SyncingPill />} />
-        {subjects.length > 0 && <FilterPills filter={filter} onChange={setSelected} counts={counts} />}
-
-        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+        <GalaxyPull
+          scope="courses"
+          header={
+            <>
+              <ScreenHeader title="Courses" trailing={<SyncingPill />} />
+              {subjects.length > 0 && <FilterPills filter={filter} onChange={setSelected} counts={counts} />}
+            </>
+          }
+        >
+          {(pull) => (
+        <PullScrollView {...pull} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
           {shown.length > 0 ? (
             shown.map((subject, index) => (
               <Animated.View key={subject.id} entering={staggeredEnter(index)} exiting={FADE_EXIT} layout={LAYOUT_TRANSITION} className="mb-3">
@@ -119,10 +129,14 @@ export default function CoursesScreen() {
             ))
           ) : firstSync && !data ? (
             <SkeletonList count={3} lines={3} />
+          ) : firstLaunchOffline ? (
+            <OfflineEmptyState reason={firstLaunchOffline} />
           ) : (
             <EmptyState icon={BookOpen} title="No courses yet" message="Your courses and their attendance will appear here once the portal starts publishing them." />
           )}
-        </ScrollView>
+        </PullScrollView>
+          )}
+        </GalaxyPull>
       </View>
     </LayoutAnimationConfig>
   );

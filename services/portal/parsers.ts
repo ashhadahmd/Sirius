@@ -268,7 +268,7 @@ export function parseFees(html: string): FeeSummary {
     return { outstanding: 0, currency: 'PKR', billStatus: 'pending', registrationStatus: registration ? titleCase(registration) : undefined };
   }
 
-  const installments = parseInstallments(main);
+  const installments = parseInstallments(main, html);
   return {
     outstanding: amount?.amount ?? 0,
     currency: amount?.currency ?? 'PKR',
@@ -292,9 +292,18 @@ function dueDateOf(notes: string[]): string | undefined {
   return undefined;
 }
 
-function parseInstallments(main: HTMLElement): FeeInstallment[] | undefined {
+function parseInstallments(main: HTMLElement, html: string): FeeInstallment[] | undefined {
   const section = main.querySelector('.cw-installments');
   if (!section) return undefined;
+  // Download forms usually sit in Bootstrap modals, which can be outside the section or even <main>.
+  let page: HTMLElement | null = null;
+  const byId = (id: string) => {
+    const selector = `[id="${id}"]`;
+    const near = section.querySelector(selector) ?? main.querySelector(selector);
+    if (near) return near;
+    page ??= parse(withoutScripts(html));
+    return page.querySelector(selector);
+  };
   const out: FeeInstallment[] = [];
   for (const card of section.querySelectorAll('.cw-card')) {
     const number = toInt(textOf(card.querySelector('.cw-between strong')));
@@ -304,10 +313,12 @@ function parseInstallments(main: HTMLElement): FeeInstallment[] | undefined {
     const late = notes.find((n) => /\bafter it\b/i.test(n));
     const lateAmount = late?.match(/,\s*[A-Z]{3}\s*([\d,]+)\s+after/i)?.[1];
     const target = card.querySelector('[data-bs-target]')?.getAttribute('data-bs-target')?.replace(/^#/, '');
-    const form = target ? parseFormIn(section.querySelector(`[id="${target}"]`)) : null;
+    const form = target ? parseFormIn(byId(target)) : null;
+    const chip = textOf(card.querySelector('.status-chip'));
     out.push({
       number,
-      status: /\bunpaid\b/i.test(textOf(card.querySelector('.status-chip'))) ? 'unpaid' : 'paid',
+      // Only an explicit "Paid" counts; "Overdue", "Pending" or a missing chip stay unpaid.
+      status: /\bpaid\b/i.test(chip) && !/\bunpaid\b/i.test(chip) ? 'paid' : 'unpaid',
       amount: price.amount,
       currency: price.currency,
       billNumber: notes.find((n) => /^[A-Z]{2,}\d{6,}$/.test(n)),

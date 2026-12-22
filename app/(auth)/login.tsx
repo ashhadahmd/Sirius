@@ -8,18 +8,17 @@ import { AlertCircle, ArrowRight, Download, ShieldCheck, X } from 'lucide-react-
 import { finishSignIn, normalizeEmail, SignInStep } from '../../services/portal/auth';
 import { UNIVERSITY_EMAIL_DOMAIN } from '../../services/portal/config';
 import { PortalError } from '../../services/portal/errors';
-import { checkLatestVersion, CURRENT_VERSION, RELEASES_PAGE_URL } from '../../services/updateService';
+import { apkDownloadUrl, checkLatestVersion, CURRENT_VERSION } from '../../services/updateService';
 import { useAuthStore } from '../../store/useAuthStore';
 import { MicrosoftSignInWebView, SignInBrowserBar, type SignInBrowserBarHandle } from '../../components/MicrosoftSignInWebView';
-import { AmbientGlow } from '../../components/ui/AmbientGlow';
-import { CrossfadeText } from '../../components/ui/CrossfadeText';
 import { MicrosoftLogo } from '../../components/ui/MicrosoftLogo';
 import { PressableScale } from '../../components/ui/PressableScale';
-import { SiriusLoader } from '../../components/ui/SiriusLoader';
+import { GalaxyLoader } from '../../components/ui/GalaxyLoader';
 import { SiriusLogo } from '../../components/ui/SiriusLogo';
 import { SurfaceCard } from '../../components/ui/SurfaceCard';
 import { FADE_ENTER, FADE_EXIT, LAYOUT_TRANSITION } from '../../theme/motion';
 import { useTheme } from '../../theme/useTheme';
+import { refreshNetworkState } from '../../store/useNetworkStore';
 
 type Phase = 'idle' | 'starting' | 'microsoft' | 'finishing';
 type LoginView = 'update' | 'reconnect' | 'fresh';
@@ -87,10 +86,15 @@ export default function LoginScreen() {
     setError(message);
   };
 
-  const startSignIn = (raw: string) => {
+  const startSignIn = async (raw: string) => {
     const email = normalizeEmail(raw.includes('@') ? raw : `${raw.trim()}${DOMAIN_SUFFIX}`);
     if (!raw.trim() || !email) {
       setError('Enter your roll number.');
+      return;
+    }
+    // Don't open Microsoft's sign-in just to show a dead page.
+    if ((await refreshNetworkState()) === 'offline') {
+      setError("You're offline. Connect to the internet to sign in.");
       return;
     }
     setError('');
@@ -184,7 +188,7 @@ export default function LoginScreen() {
                           ? 'This version of Sirius is out of date. Download the latest release to keep using the app.'
                           : 'A newer version of Sirius is out. You can update now or keep signing in with this one.'}
                       </Text>
-                      {primaryCta('Download update', () => Linking.openURL(RELEASES_PAGE_URL), <Download size={18} color={colors.ctaFg} />)}
+                      {primaryCta('Download update', () => Linking.openURL(apkDownloadUrl(latestVersion ?? CURRENT_VERSION)), <Download size={18} color={colors.ctaFg} />)}
                     </SurfaceCard>
                     {!updateRequired ? (
                       <Pressable
@@ -321,19 +325,8 @@ export default function LoginScreen() {
                 onPageLoadEnd={() => browserBar.current?.finish()}
               />
               {phase !== 'microsoft' ? (
-                <Animated.View
-                  entering={FADE_ENTER}
-                  exiting={FADE_EXIT}
-                  className="absolute inset-0 bg-surface items-center justify-center overflow-hidden"
-                >
-                  <AmbientGlow center={{ x: 0.5, y: 0.45 }} radius={0.55} />
-                  <SiriusLoader size={72} />
-                  <View className="mt-5">
-                    <CrossfadeText
-                      text={phase === 'finishing' ? 'Signing you in…' : 'Opening Microsoft sign-in…'}
-                      className="text-foreground font-semibold text-base"
-                    />
-                  </View>
+                <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT} className="absolute inset-0">
+                  <GalaxyLoader variant="fullscreen" loaderSize={72} title={phase === 'finishing' ? 'Signing you in…' : 'Opening Microsoft sign-in…'} />
                 </Animated.View>
               ) : null}
             </View>

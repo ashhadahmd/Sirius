@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { TABULAR, tapSlop } from '../theme/tokens';
-import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { GalaxyPull } from '../components/GalaxyPull';
+import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { LayoutAnimationConfig, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -13,6 +14,7 @@ import { PressableScale } from '../components/ui/PressableScale';
 import { Skeleton, SkeletonList, useFirstSync } from '../components/ui/Skeleton';
 import { SyncingPill } from '../components/SyncingPill';
 import { EmptyState } from '../components/ui/EmptyState';
+import { OfflineEmptyState, useFirstLaunchOffline } from '../components/OfflineEmptyState';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { CARD_RADIUS, SurfaceCard } from '../components/ui/SurfaceCard';
 import { useSvgId } from '../components/ui/useSvgId';
@@ -303,7 +305,9 @@ export default function TimetableScreen() {
     setSelected(i);
   };
 
-  const date = days[selected] ?? days[0];
+  // The week can shrink after a sync (a weekend day losing its classes); never index past it.
+  const safeSelected = Math.min(selected, Math.max(0, days.length - 1));
+  const date = days[safeSelected] ?? days[0];
   const isToday = sameDay(date, today);
   const periods = useMemo(
     () => (slots ?? []).filter((s) => s.day === date.getDay()).sort((a, b) => minutesOf(a.start) - minutesOf(b.start)),
@@ -333,7 +337,8 @@ export default function TimetableScreen() {
   const subjectOf = (slot: ClassSlot) => subjectIds.get(codeKey(slot.courseCode)) ?? subjectIds.get(`name:${slot.courseName.trim().toLowerCase()}`);
 
   const firstSync = useFirstSync();
-  const showToday = todayIndex >= 0 && selected !== todayIndex;
+  const firstLaunchOffline = useFirstLaunchOffline();
+  const showToday = todayIndex >= 0 && safeSelected !== todayIndex;
   const backToToday = () => {
     Haptics.selectionAsync().catch(() => {});
     pickedManually.current = false;
@@ -346,29 +351,35 @@ export default function TimetableScreen() {
   return (
     <LayoutAnimationConfig skipEntering>
       <View className="flex-1 bg-canvas">
-        <ScreenHeader
-          title="Timetable"
-          subtitle={subtitle}
-          trailing={
-            <View className="flex-row items-center gap-2">
-              {showToday ? (
-                <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT}>
-                  <Pressable
-                    onPress={backToToday}
-                    hitSlop={tapSlop(30)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Back to today"
-                    className="h-[30px] px-3 rounded-full bg-surface-2 border border-border items-center justify-center"
-                  >
-                    <Text className="text-foreground text-[13px] font-semibold">Today</Text>
-                  </Pressable>
-                </Animated.View>
-              ) : null}
-              <SyncingPill />
-            </View>
+        <GalaxyPull
+          scope="timetable"
+          header={
+            <ScreenHeader
+              title="Timetable"
+              subtitle={subtitle}
+              trailing={
+                <View className="flex-row items-center gap-2">
+                  {showToday ? (
+                    <Animated.View entering={FADE_ENTER} exiting={FADE_EXIT}>
+                      <Pressable
+                        onPress={backToToday}
+                        hitSlop={tapSlop(30)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Back to today"
+                        className="h-[30px] px-3 rounded-full bg-surface-2 border border-border items-center justify-center"
+                      >
+                        <Text className="text-foreground text-[13px] font-semibold">Today</Text>
+                      </Pressable>
+                    </Animated.View>
+                  ) : null}
+                  <SyncingPill />
+                </View>
+              }
+            />
           }
-        />
-        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+        >
+          {(pull) => (
+        <PullScrollView {...pull} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
           {!slots && firstSync ? (
             <View className="gap-3">
               <Skeleton height={76} radius={CARD_RADIUS} style={{ marginBottom: 4 }} />
@@ -376,12 +387,16 @@ export default function TimetableScreen() {
             </View>
           ) : !slots ? (
             <Animated.View entering={staggeredEnter(0)}>
-              <EmptyState icon={CalendarDays} title="No timetable yet" message="Your weekly class schedule will appear here once it's synced from the portal." />
+              {firstLaunchOffline ? (
+                <OfflineEmptyState reason={firstLaunchOffline} />
+              ) : (
+                <EmptyState icon={CalendarDays} title="No timetable yet" message="Your weekly class schedule will appear here once it's synced from the portal." />
+              )}
             </Animated.View>
           ) : (
             <>
               <Animated.View entering={staggeredEnter(0)} className="mb-4">
-                <DayStrip days={days} selected={selected} onSelect={pickDay} slots={slots} today={today} />
+                <DayStrip days={days} selected={safeSelected} onSelect={pickDay} slots={slots} today={today} />
               </Animated.View>
               <Animated.View key={date.toDateString()} entering={FADE_ENTER} className="gap-3">
                 {periods.length ? (
@@ -401,7 +416,9 @@ export default function TimetableScreen() {
               </Animated.View>
             </>
           )}
-        </ScrollView>
+        </PullScrollView>
+          )}
+        </GalaxyPull>
       </View>
     </LayoutAnimationConfig>
   );

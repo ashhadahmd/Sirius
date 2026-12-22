@@ -6,10 +6,13 @@ import { cachedPdf, safeName, writePdf } from '../../utils/pdfCache';
 
 const isPdf = (base64: string) => base64.startsWith('JVBER'); // "%PDF"
 
-const admitCardName = (card: AdmitCard) => `Admit card ${safeName(card.exam) || 'Exam'}`;
+// The id keeps two cards with the same exam title from overwriting each other.
+const admitCardName = (card: AdmitCard) => `Admit card ${safeName(card.exam) || 'Exam'} ${safeName(card.id)}`.trim();
+/** The name used before 2.2, so a card saved by an older version is still found. */
+const legacyAdmitCardName = (card: AdmitCard) => `Admit card ${safeName(card.exam) || 'Exam'}`;
 
 /** The card's PDF if it was downloaded before. */
-export const cachedAdmitCard = (card: AdmitCard) => cachedPdf(admitCardName(card));
+export const cachedAdmitCard = (card: AdmitCard) => cachedPdf(admitCardName(card)) ?? cachedPdf(legacyAdmitCardName(card));
 
 /** Downloads an admit card PDF into the cache and returns the file. */
 export async function downloadAdmitCard(card: AdmitCard, signal?: AbortSignal): Promise<File> {

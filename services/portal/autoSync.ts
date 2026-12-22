@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import { useNetworkStore } from '../../store/useNetworkStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { captureWebViewSession } from './cookies';
-import { isSyncInFlight, syncPortal } from './sync';
+import { consumePendingOfflineSync, isSyncInFlight, syncPortal } from './sync';
 
 /** Coming back to the app refreshes data older than this. */
 export const STALE_AFTER_MS = 5 * 60_000;
@@ -23,6 +24,7 @@ function syncIfStale(minAge: number) {
  * - on returning to the app, a sync if the data is over 5 minutes old;
  * - while open, a sync every 15 minutes, timed from the last sync of any kind, so a pull-to-refresh
  *   pushes the next automatic one back;
+ * - on the connection coming back, a sync if one was skipped while offline or the data is stale;
  * - on leaving the app, the live portal session is saved so the next launch starts signed in.
  * No timers run in the background.
  */
@@ -46,6 +48,13 @@ export function useAutoSync(enabled: boolean) {
       if (s.lastSyncedAt !== prev.lastSyncedAt) arm();
     });
 
+    // Offline or no internet → online in front of the student: catch up on what was skipped or failed.
+    const unsubscribeNetwork = useNetworkStore.subscribe((s, prev) => {
+      if (s.status !== 'online' || (prev.status !== 'offline' && prev.status !== 'limited') || !active) return;
+      const skipped = consumePendingOfflineSync();
+      if (!isSyncInFlight() && (skipped || age() >= STALE_AFTER_MS)) syncPortal({ quiet: true });
+    });
+
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       const wasActive = active;
       active = state === 'active';
@@ -61,6 +70,7 @@ export function useAutoSync(enabled: boolean) {
     return () => {
       clearTimeout(timer);
       unsubscribe();
+      unsubscribeNetwork();
       sub.remove();
     };
   }, [enabled]);

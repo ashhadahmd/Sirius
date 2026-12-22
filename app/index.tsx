@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
 import { Redirect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuthStore } from '../store/useAuthStore';
@@ -7,8 +6,7 @@ import { waitForAllStores } from '../store/hydration';
 import * as SplashScreen from 'expo-splash-screen';
 import Animated from 'react-native-reanimated';
 import { FADE_ENTER } from '../theme/motion';
-import { AmbientGlow } from '../components/ui/AmbientGlow';
-import { SiriusLoader } from '../components/ui/SiriusLoader';
+import { GalaxyLoader } from '../components/ui/GalaxyLoader';
 
 // Keys left behind by the edusmartz-era login.
 const LEGACY_KEYS = ['ssuet_cookie_jar', 'remember_me'];
@@ -48,19 +46,10 @@ export default function Index() {
   if (destination === 'tabs') return <Redirect href="/home" />;
   if (destination === 'login') return <Redirect href="/(auth)/login" />;
 
+  // Usually hidden behind the splash screen; seen only when hydration is slow.
   return (
-    <View className="flex-1 bg-canvas items-center justify-center overflow-hidden px-10">
-      <AmbientGlow center={{ x: 0.5, y: 0.42 }} radius={0.6} />
-      <Animated.View entering={FADE_ENTER} className="items-center" accessible accessibilityLabel="Sirius, loading">
-        <SiriusLoader size={88} />
-      </Animated.View>
-      <View className="h-20 items-center justify-end">
-        {showStatus && (
-          <Animated.Text entering={FADE_ENTER} className="text-muted text-sm">
-            Opening Sirius
-          </Animated.Text>
-        )}
-      </View>
-    </View>
+    <Animated.View entering={FADE_ENTER} style={{ flex: 1 }}>
+      <GalaxyLoader variant="fullscreen" title={showStatus ? 'Opening Sirius' : undefined} />
+    </Animated.View>
   );
 }

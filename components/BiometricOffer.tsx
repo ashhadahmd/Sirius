@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Fingerprint, ScanFace } from 'lucide-react-native';
 import { useSecurityStore } from '../store/useSecurityStore';
+import { useWelcomePending, useWelcomeStore } from '../store/useWelcomeStore';
 import { authenticate, getBiometricSupport } from '../utils/biometrics';
 import { useTheme } from '../theme/useTheme';
 import { PressableScale } from './ui/PressableScale';
@@ -12,10 +13,13 @@ const OFFER_DELAY_MS = 900;
 export function BiometricOffer() {
   const { colors } = useTheme();
   const offered = useSecurityStore((s) => s.offered);
+  // One sheet at a time: the welcome goes first.
+  const welcomePending = useWelcomePending();
+  const welcomeOpen = useWelcomeStore((s) => s.open);
   const [label, setLabel] = useState<string | null>(null);
 
   useEffect(() => {
-    if (offered) return;
+    if (offered || welcomePending || welcomeOpen) return;
     let alive = true;
     const timer = setTimeout(async () => {
       const support = await getBiometricSupport();
@@ -25,7 +29,7 @@ export function BiometricOffer() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [offered]);
+  }, [offered, welcomePending, welcomeOpen]);
 
   const decline = () => {
     useSecurityStore.getState().markOffered();

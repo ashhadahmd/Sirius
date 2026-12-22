@@ -6,6 +6,7 @@ import Animated, { useEvent, useSharedValue } from 'react-native-reanimated';
 import { TabBar } from '../components/TabBar';
 import { useTopInset } from '../components/ui/Screen';
 import { BiometricOffer } from '../components/BiometricOffer';
+import { useWelcomeAutoOpen } from '../components/WelcomeSheet';
 import { useAutoSync } from '../services/portal/autoSync';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUpdateStore } from '../store/useUpdateStore';
@@ -80,6 +81,7 @@ export default function HomeTabs() {
 
   const api = useMemo<TabsApi>(() => ({ index, position, goTo, coursesParams }), [index, position, goTo, coursesParams]);
 
+  useWelcomeAutoOpen();
   if (!isAuthenticated) return <Redirect href="/(auth)/login" />;
 
   return (

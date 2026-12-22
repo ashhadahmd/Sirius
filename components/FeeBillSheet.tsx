@@ -6,6 +6,7 @@ import { ChevronRight, CircleAlert, CircleCheck, FileText, Share2, X } from 'luc
 import type { FeeBank } from '../services/portal/types';
 import { cachedFeeBill, downloadFeeBill, type FeeBillStep } from '../services/portal/feeBill';
 import { useFeeStore } from '../store/useFeeStore';
+import { connectionHint, refreshNetworkState, useNetworkStore } from '../store/useNetworkStore';
 import { TABULAR } from '../theme/tokens';
 import { StatusPill } from './ui/StatusPill';
 import { PortalError } from '../services/portal/errors';
@@ -15,7 +16,7 @@ import { BankBadge, bankDisplayName } from './BankLogo';
 import { GroupedCard } from './ui/GroupedList';
 import { BottomSheet } from './ui/BottomSheet';
 import { PressableScale } from './ui/PressableScale';
-import { SiriusLoader } from './ui/SiriusLoader';
+import { GALAXY_TEXT, GalaxyLoader } from './ui/GalaxyLoader';
 import { openPdf, sharePdf } from '../utils/pdf';
 
 type Phase =
@@ -33,7 +34,7 @@ function Elapsed({ since }: { since: number }) {
   }, []);
   const s = Math.max(0, Math.floor((now - since) / 1000));
   return (
-    <Text className="text-subtle text-xs mt-2" style={TABULAR} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Text className="text-xs mt-2" style={[TABULAR, { color: GALAXY_TEXT.secondary }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}
     </Text>
   );
@@ -46,6 +47,7 @@ const STEP_TEXT: Record<FeeBillStep, { title: string; detail?: string }> = {
 };
 
 const PDF_TITLE = 'Fee bill';
+const OFFLINE_DOWNLOAD = "You're offline. Connect to download this file.";
 const shareBill = (file: File) => sharePdf(file, PDF_TITLE);
 const openBill = (file: File) => openPdf(file, PDF_TITLE);
 
@@ -71,6 +73,7 @@ export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: 
   useEffect(() => () => controller.current?.abort(), []);
 
   const lastBankId = useFeeStore((s) => s.lastBankId);
+  const offline = useNetworkStore((s) => s.status === 'offline');
   // Recomputed each time the sheet opens, so a bill saved in an earlier visit shows as Saved.
   const saved = useMemo(
     () => (visible ? new Set(banks.filter((b) => cachedFeeBill(billKey, b.id)).map((b) => b.id)) : new Set<string>()),
@@ -91,6 +94,11 @@ export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: 
   };
 
   const start = async (bankId: string) => {
+    // Believed offline: re-check (the flag can be stale), then fail at once instead of a 30 s spinner.
+    if (useNetworkStore.getState().status === 'offline' && (await refreshNetworkState()) === 'offline') {
+      setPhase({ kind: 'error', bankId, message: OFFLINE_DOWNLOAD });
+      return;
+    }
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
@@ -108,7 +116,8 @@ export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: 
       openBill(file);
     } catch (error) {
       if (abort.signal.aborted) return;
-      setPhase({ kind: 'error', bankId, message: error instanceof PortalError ? error.message : 'Could not download your fee bill. Check your connection and try again.' });
+      // No portal request has worked on this network: the connection is the likely reason, so name it.
+      setPhase({ kind: 'error', bankId, message: connectionHint() ?? (error instanceof PortalError ? error.message : 'Could not download your fee bill. Check your connection and try again.') });
     }
   };
 
@@ -135,21 +144,27 @@ export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: 
             {ordered.map((bank) => {
               const isSaved = saved.has(bank.id);
               const lastUsed = bank.id === lastBankId;
+              // Saved bills stay fully available offline; the rest need a connection.
+              const unavailable = offline && !isSaved;
               return (
                 <PressableScale
                   key={bank.id}
                   onPress={() => pick(bank.id)}
                   scaleTo={0.985}
                   accessibilityLabel={[bankDisplayName(bank.name), lastUsed && 'last used', isSaved && 'saved on this phone'].filter(Boolean).join(', ')}
-                  accessibilityHint={isSaved ? 'Opens the saved bill' : 'Downloads your fee bill for this bank'}
+                  accessibilityHint={isSaved ? 'Opens the saved bill' : unavailable ? 'Offline. Connect to download' : 'Downloads your fee bill for this bank'}
                 >
-                  <View className="flex-row items-center px-4 py-3 min-h-[60px]">
+                  <View className="flex-row items-center px-4 py-3 min-h-[60px]" style={unavailable ? { opacity: 0.55 } : undefined}>
                     <BankBadge name={bank.name} />
                     <View className="flex-1 ml-3">
                       <Text className="text-foreground text-[15px] font-medium" numberOfLines={1}>
                         {bankDisplayName(bank.name)}
                       </Text>
-                      {lastUsed ? <Text className="text-subtle text-xs mt-0.5">Last used</Text> : null}
+                      {unavailable ? (
+                        <Text className="text-subtle text-xs mt-0.5">Offline — connect to download</Text>
+                      ) : lastUsed ? (
+                        <Text className="text-subtle text-xs mt-0.5">Last used</Text>
+                      ) : null}
                     </View>
                     {isSaved ? (
                       <View className="mr-2">
@@ -166,11 +181,11 @@ export function FeeBillSheet({ visible, banks, installment, billKey, onClose }: 
       )}
 
       {phase.kind === 'working' && (
-        <Animated.View entering={FADE_ENTER} className="items-center py-8" accessibilityLiveRegion="polite">
-          <SiriusLoader size={56} />
-          <Text className="text-foreground text-[15px] font-semibold mt-4 text-center">{STEP_TEXT[phase.step].title}</Text>
-          {STEP_TEXT[phase.step].detail ? <Text className="text-muted text-[13px] mt-1 text-center">{STEP_TEXT[phase.step].detail}</Text> : null}
-          {phase.step === 'preparing' ? <Elapsed since={phase.since} /> : null}
+        // Up to a minute's wait: the galaxy (and its tap-to-find Easter egg) keeps it pleasant.
+        <Animated.View entering={FADE_ENTER}>
+          <GalaxyLoader variant="card" height={196} title={STEP_TEXT[phase.step].title} subtitle={STEP_TEXT[phase.step].detail}>
+            {phase.step === 'preparing' ? <Elapsed since={phase.since} /> : null}
+          </GalaxyLoader>
         </Animated.View>
       )}
 

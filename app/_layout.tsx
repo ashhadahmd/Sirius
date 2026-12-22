@@ -1,24 +1,28 @@
 import "./global.css";
-import React from 'react';
+import React, { useEffect } from 'react';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useColorScheme } from 'nativewind';
 import { PortalBridgeHost } from '../components/PortalBridgeHost';
 import { SilentSignInHost } from '../components/SilentSignInHost';
 import { AppLockGate } from '../components/AppLockGate';
 import { SyncErrorToast } from '../components/SyncErrorToast';
 import { SignOutSheet } from '../components/SignOutSheet';
+import { WelcomeSheet } from '../components/WelcomeSheet';
 import { SCREEN_ANIMATION } from '../theme/motion';
 import { releaseNavigationLock } from '../utils/navigation';
 import * as SplashScreen from 'expo-splash-screen';
 import { useTheme } from '../theme/useTheme';
 import '../store/useThemeStore';
+import { startNetworkMonitor } from '../store/useNetworkStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();
   const { isDark, colors } = useTheme();
+  useEffect(() => startNetworkMonitor(), []);
 
   const base = isDark ? DarkTheme : DefaultTheme;
   const navTheme = {
@@ -28,6 +32,7 @@ export default function RootLayout() {
   };
 
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={navTheme}>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <Stack
@@ -45,8 +50,10 @@ export default function RootLayout() {
       <PortalBridgeHost />
       <SilentSignInHost />
       <SyncErrorToast />
+      <WelcomeSheet />
       <AppLockGate />
       <SignOutSheet />
     </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

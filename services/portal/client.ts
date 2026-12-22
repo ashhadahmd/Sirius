@@ -4,6 +4,7 @@ import { BridgeRequest, BridgeResponse, bridgeFetch, isCloudflareChallenge, relo
 import { renewPortalSession } from './cookies';
 import { BridgeInterruptedError, PortalError, SessionExpiredError } from './errors';
 import { requestSilentSignIn } from './reauth';
+import { confirmOnline } from '../../store/useNetworkStore';
 
 export type PortalPage = BridgeResponse;
 
@@ -37,10 +38,16 @@ async function request(path: string, options: BridgeRequest): Promise<PortalPage
 
 async function signedInRequest(path: string, options: BridgeRequest): Promise<PortalPage> {
   try {
-    return await request(path, options);
+    const page = await request(path, options);
+    confirmOnline();
+    return page;
   } catch (error) {
     if (!(error instanceof SessionExpiredError)) throw error;
-    if (await requestSilentSignIn()) return request(path, options);
+    if (await requestSilentSignIn()) {
+      const page = await request(path, options);
+      confirmOnline();
+      return page;
+    }
     useAuthStore.getState().markSignedOut();
     throw error;
   }

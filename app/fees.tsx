@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Screen } from '../components/ui/Screen';
-import { SyncRefreshControl } from '../components/SyncRefreshControl';
+import { GalaxyPull } from '../components/GalaxyPull';
+import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { LayoutAnimationConfig, useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 import { BookOpen, ChevronRight, Download, Wallet } from 'lucide-react-native';
@@ -9,6 +10,7 @@ import { useFeeSummary } from '../store/selectors';
 import { FeeBillSheet } from '../components/FeeBillSheet';
 import { Amount } from '../components/ui/Amount';
 import { EmptyState } from '../components/ui/EmptyState';
+import { OfflineEmptyState, useFirstLaunchOffline } from '../components/OfflineEmptyState';
 import { SkeletonCard, SkeletonList, useFirstSync } from '../components/ui/Skeleton';
 import { GroupedCard, ListRow, SectionLabel } from '../components/ui/GroupedList';
 import { PressableScale } from '../components/ui/PressableScale';
@@ -18,7 +20,7 @@ import { SurfaceCard } from '../components/ui/SurfaceCard';
 import type { StatusTone } from '../utils/attendance';
 import { formatAmount } from '../utils/format';
 import { formatDueDate, formatShortDate } from '../utils/time';
-import { isOverdue } from '../utils/fees';
+import { feeStatus, isOverdue } from '../utils/fees';
 import { useCopy } from '../utils/clipboard';
 import { feeBillKey } from '../services/portal/feeBill';
 import { FADE_ENTER, FADE_EXIT, LAYOUT_TRANSITION, TIMING_CONFIG, staggeredEnter } from '../theme/motion';
@@ -36,6 +38,8 @@ function billStatus(fees: FeeSummary): { label: string; tone: StatusTone } {
     return { label: `${paid} of ${fees.installments.length} paid`, tone: 'warn' };
   }
   if (fees.billStatus === 'paid' || fees.outstanding <= 0) return { label: 'Paid', tone: 'success' };
+  const status = feeStatus(fees);
+  if (status.kind === 'due' && status.overdue) return { label: 'Overdue', tone: 'danger' };
   return { label: 'Generated', tone: 'warn' };
 }
 
@@ -80,6 +84,7 @@ function BalanceCard({ fees, onOpenBill, copied, onCopy }: { fees: FeeSummary; o
   const fullBill = !fees.installments && fees.billStatus !== 'pending';
   const settled = fees.billStatus === 'paid' || fees.outstanding <= 0;
   const dueDate = fullBill && !settled ? fees.dueDate : undefined;
+  const overdue = status.label === 'Overdue';
   const canOpen = !!fees.banks?.length;
 
   return (
@@ -101,7 +106,7 @@ function BalanceCard({ fees, onOpenBill, copied, onCopy }: { fees: FeeSummary; o
         <View className="flex-row items-center flex-wrap mt-3 gap-2">
           {dueDate ? (
             <Text className="text-muted text-sm mr-1" style={TABULAR}>
-              Due {formatShortDate(dueDate)}
+              {overdue ? 'Was due' : 'Due'} {formatShortDate(dueDate)}
             </Text>
           ) : null}
           {fees.registrationStatus ? (
@@ -235,6 +240,7 @@ export default function FeesScreen() {
   const fees = useFeeSummary();
   const { copied, copy } = useCopy();
   const firstSync = useFirstSync();
+  const firstLaunchOffline = useFirstLaunchOffline();
   const [sheet, setSheet] = useState<Sheet>(null);
   // The sheet keeps its last contents while it animates closed.
   const lastSheet = useRef<NonNullable<Sheet>>({ banks: [] });
@@ -245,8 +251,9 @@ export default function FeesScreen() {
   return (
     <LayoutAnimationConfig skipEntering>
       <Screen>
-        <ScreenHeader variant="back" title="Fees & Ledger" />
-        <ScrollView refreshControl={<SyncRefreshControl />} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+        <GalaxyPull scope="fees" header={<ScreenHeader variant="back" title="Fees & Bills" />}>
+          {(pull) => (
+        <PullScrollView {...pull} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           {!fees && firstSync ? (
             <View className="gap-6">
               <SkeletonCard lines={2} figure height={170} />
@@ -254,7 +261,11 @@ export default function FeesScreen() {
             </View>
           ) : !fees ? (
             <Animated.View entering={staggeredEnter(0)}>
-              <EmptyState icon={Wallet} title="No fee details yet" message="Your vouchers, fee breakdown and bills will appear here once they're synced from the portal." />
+              {firstLaunchOffline ? (
+                <OfflineEmptyState reason={firstLaunchOffline} />
+              ) : (
+                <EmptyState icon={Wallet} title="No fee details yet" message="Your vouchers, fee breakdown and bills will appear here once they're synced from the portal." />
+              )}
             </Animated.View>
           ) : (
             <>
@@ -286,7 +297,9 @@ export default function FeesScreen() {
               )}
             </>
           )}
-        </ScrollView>
+        </PullScrollView>
+          )}
+        </GalaxyPull>
 
         <FeeBillSheet
           visible={!!sheet}

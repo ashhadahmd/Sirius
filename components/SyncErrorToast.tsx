@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { usePathname } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CircleAlert } from 'lucide-react-native';
+import { CircleAlert, GlobeOff, WifiOff } from 'lucide-react-native';
 import { useToastStore } from '../store/useToastStore';
 import { FADE_ENTER, FADE_EXIT } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
@@ -14,7 +14,7 @@ const TAB_BAR_HEIGHT = 64;
 
 /** Explains a failed pull-to-refresh on any screen; tap to dismiss, gone by itself after 4 s. */
 export function SyncErrorToast() {
-  const { message, id, hide } = useToastStore();
+  const { message, kind, id, hide } = useToastStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const onTabs = usePathname() === '/home';
@@ -47,7 +47,13 @@ export function SyncErrorToast() {
             elevation: 8,
           }}
         >
-          <CircleAlert size={18} color={colors.warn} strokeWidth={2.25} />
+          {kind === 'offline' ? (
+            <WifiOff size={18} color={colors.muted} strokeWidth={2.25} />
+          ) : kind === 'limited' ? (
+            <GlobeOff size={18} color={colors.muted} strokeWidth={2.25} />
+          ) : (
+            <CircleAlert size={18} color={colors.warn} strokeWidth={2.25} />
+          )}
           <Text className="flex-1 ml-3 text-foreground text-[13px] font-medium leading-[18px]" numberOfLines={3}>
             {message}
           </Text>

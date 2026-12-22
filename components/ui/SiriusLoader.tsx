@@ -10,10 +10,13 @@ const ON_LIGHT = require('../../assets/lottie/sirius-loader-on-light.json');
 type Props = {
   size?: number;
   accessibilityLabel?: string;
+  /** 'auto' follows the app theme; 'onDark' / 'onLight' force a version, e.g. on the always-dark galaxy. */
+  variant?: 'auto' | 'onDark' | 'onLight';
 };
 
-export function SiriusLoader({ size = 48, accessibilityLabel = 'Loading' }: Props) {
-  const { isDark } = useTheme();
+export function SiriusLoader({ size = 48, accessibilityLabel = 'Loading', variant = 'auto' }: Props) {
+  const theme = useTheme();
+  const isDark = variant === 'auto' ? theme.isDark : variant === 'onDark';
   const reduceMotion = useReducedMotion();
 
   return (

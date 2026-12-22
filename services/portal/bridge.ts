@@ -1,5 +1,6 @@
-import { MICROSOFT_LOGIN_HOST, PORTAL_HOST } from './config';
+import { MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS } from './config';
 import { BridgeInterruptedError, PortalError } from './errors';
+import { useNetworkStore } from '../../store/useNetworkStore';
 
 export type BridgeResponse = {
   /** Final URL after redirects. */
@@ -25,12 +26,18 @@ type Pending = {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const SIGNED_OUT_URL = `https://${MICROSOFT_LOGIN_HOST}/`;
+/** Where the bridge lives. A reload goes back here, so a bridge stranded on another host recovers. */
+export const BRIDGE_URL = `${PORTAL_ORIGIN}${PORTAL_PATHS.login}`;
 
 let inject: ((js: string) => void) | null = null;
 let ready = false;
-let readyWaiters: Array<() => void> = [];
+type ReadyWaiter = { wake: () => void; fail: (error: Error) => void };
+let readyWaiters: ReadyWaiter[] = [];
 const pending = new Map<string, Pending>();
 let seq = 0;
+/** Throttles the immediate return from another host, so a portal that bounces us away can't loop tightly. */
+const OFF_HOST_RETURN_GAP_MS = 5_000;
+let lastOffHostReturn = 0;
 
 export const BRIDGE_READY_PROBE = `(function(){var t=document.title||'';window.ReactNativeWebView.postMessage(JSON.stringify({type:'ready',host:location.host,title:t.slice(0,60),challenge:/just a moment/i.test(t)||!!document.getElementById('challenge-form')}));})();true;`;
 
@@ -40,6 +47,15 @@ export function attachBridge(injectJavaScript: (js: string) => void): () => void
     if (inject === injectJavaScript) {
       inject = null;
       setReady(false);
+      // The bridge is gone (sign-out): nothing will ever answer, so release everyone now.
+      if (nudge) {
+        clearTimeout(nudge);
+        nudge = null;
+      }
+      rejectStranded();
+      const waiters = readyWaiters;
+      readyWaiters = [];
+      waiters.forEach((w) => w.fail(new BridgeInterruptedError()));
     }
   };
 }
@@ -47,13 +63,14 @@ export function attachBridge(injectJavaScript: (js: string) => void): () => void
 function setReady(value: boolean) {
   ready = value;
   if (value) {
+    errored = false;
     if (nudge) {
       clearTimeout(nudge);
       nudge = null;
     }
     const waiters = readyWaiters;
     readyWaiters = [];
-    waiters.forEach((wake) => wake());
+    waiters.forEach((w) => w.wake());
   }
 }
 
@@ -61,14 +78,54 @@ function setReady(value: boolean) {
 export function markBridgeLoading() {
   setReady(false);
   // Requests sent to the old page will never answer; fail them now so callers can retry.
-  const stranded = [...pending.values()];
-  pending.clear();
-  stranded.forEach((request) => request.reject(new BridgeInterruptedError()));
+  rejectStranded();
 }
 
-export function reloadBridge() {
+function rejectStranded(error: () => Error = () => new BridgeInterruptedError()) {
+  const stranded = [...pending.values()];
+  pending.clear();
+  stranded.forEach((request) => request.reject(error()));
+}
+
+const unreachable = () => new PortalError('Could not reach the portal. Check your connection and try again.');
+/** The last load failed; the next request reloads straight away instead of waiting for the nudge. */
+let errored = false;
+const offlineError = () => new PortalError("You're offline. Connect to the internet and try again.");
+
+export const isBridgeReady = () => ready && !!inject;
+
+/**
+ * The bridge page failed to load (no connection, DNS, dead campus Wi-Fi): fail everything waiting on
+ * it now instead of letting each request run out its 30 s timeout. Not retried, unlike an interruption.
+ */
+export function markBridgeError() {
   setReady(false);
-  inject?.('location.reload();true;');
+  errored = true;
+  failEveryone(unreachable);
+}
+
+function failEveryone(error: () => Error) {
+  if (nudge) {
+    clearTimeout(nudge);
+    nudge = null;
+  }
+  rejectStranded(error);
+  const waiters = readyWaiters;
+  readyWaiters = [];
+  waiters.forEach((w) => w.fail(error()));
+}
+
+// Going offline releases requests already waiting (e.g. a launch sync that started before the first
+// connectivity check came back) instead of leaving them to time out.
+useNetworkStore.subscribe((s, prev) => {
+  if (s.status === 'offline' && prev.status !== 'offline') failEveryone(offlineError);
+});
+
+export function reloadBridge() {
+  // A reload is the recovery: later requests mustn't trigger another one for the same failure.
+  errored = false;
+  setReady(false);
+  inject?.(`location.replace(${JSON.stringify(BRIDGE_URL)});true;`);
 }
 
 export function handleBridgeMessage(raw: string) {
@@ -81,6 +138,11 @@ export function handleBridgeMessage(raw: string) {
   if (msg.type === 'ready') {
     const ok = msg.host === PORTAL_HOST && !msg.challenge;
     setReady(ok);
+    // Landed somewhere else (Microsoft, an error page): head straight back rather than waiting for the nudge.
+    if (msg.host && msg.host !== PORTAL_HOST && !msg.challenge && Date.now() - lastOffHostReturn > OFF_HOST_RETURN_GAP_MS) {
+      lastOffHostReturn = Date.now();
+      reloadBridge();
+    }
     return;
   }
   const request = msg.id ? pending.get(msg.id) : undefined;
@@ -88,7 +150,7 @@ export function handleBridgeMessage(raw: string) {
   if (msg.type === 'response') {
     request.resolve({ url: msg.url ?? '', status: msg.status ?? 0, html: msg.html ?? '', contentType: msg.contentType });
   } else if (msg.type === 'error') {
-    request.reject(new PortalError('Could not reach the portal. Check your connection and try again.'));
+    request.reject(unreachable());
   }
 }
 
@@ -101,6 +163,12 @@ let nudge: ReturnType<typeof setTimeout> | null = null;
 
 function waitUntilReady(timeoutMs: number, signal?: AbortSignal): Promise<void> {
   if (ready && inject) return Promise.resolve();
+  // Offline the bridge isn't even mounted; say so now rather than after the timeout.
+  if (useNetworkStore.getState().status === 'offline') return Promise.reject(offlineError());
+  if (errored) {
+    errored = false;
+    reloadBridge();
+  }
   if (!nudge) {
     nudge = setTimeout(() => {
       nudge = null;
@@ -110,7 +178,7 @@ function waitUntilReady(timeoutMs: number, signal?: AbortSignal): Promise<void> 
   return new Promise((resolve, reject) => {
     const finish = (error?: Error) => {
       clearTimeout(timer);
-      readyWaiters = readyWaiters.filter((w) => w !== wake);
+      readyWaiters = readyWaiters.filter((w) => w !== waiter);
       signal?.removeEventListener('abort', onAbort);
       // Nobody left waiting (all timed out or cancelled): drop the pending reload too.
       if (!readyWaiters.length && nudge) {
@@ -120,14 +188,14 @@ function waitUntilReady(timeoutMs: number, signal?: AbortSignal): Promise<void> 
       if (error) reject(error);
       else resolve();
     };
-    const wake = () => finish();
+    const waiter: ReadyWaiter = { wake: () => finish(), fail: (error) => finish(error) };
     const onAbort = () => finish(abortError());
     const timer = setTimeout(
       () => finish(new PortalError('The portal is not responding. Check your connection and try again.')),
       timeoutMs,
     );
     signal?.addEventListener('abort', onAbort);
-    readyWaiters.push(wake);
+    readyWaiters.push(waiter);
   });
 }
 

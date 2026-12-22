@@ -80,13 +80,14 @@ If you want to contribute, audit the code, or build it yourself:
 
 ## 📥 Download
 
-The latest `Sirius.apk` for Android can always be found on the [Releases](https://github.com/ashhadahmd/Sirius/releases) page. The app will automatically notify you when a new release is published.
+Download the latest `Sirius.apk` for Android from the [Sirius website](https://ashhadahmd.com/Sirius/) (or the [Releases](https://github.com/ashhadahmd/Sirius/releases) page). The app will automatically notify you when a new release is published.
 
-## 🤝 Support & Engineering
+## 🤝 Report a Bug or Suggest a Feature
 
-Found a bug or want to request a feature?
-- **Bug Tracker**: Open an issue on this [GitHub Repository](https://github.com/ashhadahmd/Sirius/issues).
-- **Direct Mail**: Reach out to `2023f-bcs-023@ssuet.edu.pk` with the subject "Sirius Support Request".
+Sirius is built for students, so your feedback decides what comes next.
+- **Report a bug**: [open a bug report](https://github.com/ashhadahmd/Sirius/issues/new?template=bug_report.yml). In the app, Profile → About & Source → *Copy diagnostic info* gives you details to paste in (nothing personal).
+- **Suggest a feature**: [share your idea](https://github.com/ashhadahmd/Sirius/issues/new?template=feature_request.yml).
+- **No GitHub account?** Use *Report a bug* or *Suggest a feature* in the app (Profile → About & Source), or email `2023f-bcs-023@ssuet.edu.pk`.
 
 ---
 <div align="center">

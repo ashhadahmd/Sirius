@@ -1,7 +1,7 @@
 import React from 'react';
 import { Share } from 'react-native';
 import { IdCard, Sparkles } from 'lucide-react-native';
-import { REPO_URL } from '../services/updateService';
+import { SHARE_MESSAGE } from '../services/updateService';
 import { useAdmitCardStore } from '../store/useAdmitCardStore';
 import { usePromptStore } from '../store/usePromptStore';
 import { openAdmitCards } from '../utils/admitCards';
@@ -27,7 +27,6 @@ export function AdmitCardBanner({ now }: { now: Date }) {
   );
 }
 
-const SHARE_MESSAGE = `Sirius puts your SSUET attendance, timetable, fees and admit cards in one clean app. Get it here: ${REPO_URL}/releases/latest`;
 
 /** A one-time nudge to tell classmates about the app. Gone for good once shared or dismissed. */
 export function ShareBanner() {

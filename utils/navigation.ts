@@ -9,6 +9,7 @@ export function setPagerBusy(dragging: boolean): void {
   pagerDragging = dragging;
 }
 
+
 export function releaseNavigationLock(): void {
   lockedUntil = 0;
 }

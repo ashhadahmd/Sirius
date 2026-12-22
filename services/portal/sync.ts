@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useFeeStore } from '../../store/useFeeStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTimetableStore } from '../../store/useTimetableStore';
+import { refreshNetworkState, useNetworkStore } from '../../store/useNetworkStore';
 import type { Subject, SubjectDetail } from './types';
 import { portalRequest } from './client';
 import { captureWebViewSession } from './cookies';
@@ -24,10 +25,11 @@ async function fetchHtml(path: string): Promise<string> {
   return page.html;
 }
 
-function buildAttendance(courses: PortalCourse[], html: string) {
+/** `fromCache`: the courses are the last sync's, so ones no longer on the attendance page are dropped. */
+function buildAttendance(courses: PortalCourse[], html: string, fromCache = false) {
   const attendance = parseAttendance(html);
   const byId = new Map(attendance.map((a) => [a.id, a]));
-  const ordered = [...courses.map((c) => c.id), ...attendance.map((a) => a.id).filter((id) => !courses.some((c) => c.id === id))];
+  const ordered = [...courses.map((c) => c.id).filter((id) => !fromCache || byId.has(id)), ...attendance.map((a) => a.id).filter((id) => !courses.some((c) => c.id === id))];
 
   const subjects: Subject[] = [];
   const details: Record<string, SubjectDetail> = {};
@@ -62,14 +64,30 @@ const SECTIONS = 6;
 /** False once any caller asks for a sync that reports its errors, even if it joined a quiet one. */
 let quietRun = true;
 
+/** Bumped by cancelSync(); a run from an older generation (e.g. before sign-out) writes nothing. */
+let generation = 0;
+
 async function run(): Promise<void> {
+  const runGen = generation;
+  const live = () => runGen === generation;
   const attendanceStore = useAttendanceStore.getState();
   attendanceStore.setSyncing(true);
   attendanceStore.setSyncProgress({ current: 0, total: SECTIONS });
   // An automatic sync that fails keeps the last message (or none) rather than flashing a new error.
   const report = (message: string) => {
-    if (!quietRun) attendanceStore.setError(message);
+    if (!quietRun && live()) attendanceStore.setError(message);
   };
+  // If the courses page fails, the last sync's teachers, sections and credit hours stand in for it.
+  const cachedCourses: PortalCourse[] = (attendanceStore.data?.subjects ?? []).map((s) => ({
+    id: s.id,
+    code: s.courseCode ?? '',
+    name: s.name,
+    teacher: s.teacher || undefined,
+    section: s.section,
+    creditHours: s.creditHours,
+  }));
+  const cachedFeeCourses = useFeeStore.getState().fees?.courses;
+  let coursesFailed = false;
   const failures: unknown[] = [];
   let anySucceeded = false;
   let done = 0;
@@ -83,7 +101,7 @@ async function run(): Promise<void> {
       failures.push(error);
     } finally {
       done += 1;
-      useAttendanceStore.getState().setSyncProgress({ current: done, total: SECTIONS });
+      if (live()) useAttendanceStore.getState().setSyncProgress({ current: done, total: SECTIONS });
     }
   };
 
@@ -92,13 +110,15 @@ async function run(): Promise<void> {
     coursesPage.catch(() => {});
     const courses = () => coursesPage.catch((error) => {
       if (error instanceof SessionExpiredError) throw error;
-      return [] as PortalCourse[];
+      coursesFailed = true;
+      return cachedCourses;
     });
 
     // Everything loads at once; an expired session is renewed once for all of them (see client.ts).
     await Promise.all([
       section(async () => {
         const profile = parseDashboard(await fetchHtml(PAGES.dashboard));
+        if (!live()) return;
         const previous = useAuthStore.getState().profile;
         useAuthStore.getState().setProfile({ ...profile, profilePicture: previous?.profilePicture });
       }),
@@ -107,12 +127,15 @@ async function run(): Promise<void> {
       }),
       section(async () => {
         const html = await fetchHtml(PAGES.attendance);
-        const { data, details } = buildAttendance(await courses(), html);
+        const list = await courses();
+        const { data, details } = buildAttendance(list, html, coursesFailed);
+        if (!live()) return;
         useAttendanceStore.getState().replaceAll(data, details);
       }),
       section(async () => {
         const slots = parseTimetable(await fetchHtml(PAGES.timetable));
-        const byCode = new Map((await courses()).map((c) => [c.code, c]));
+        const byCode = new Map((await courses()).filter((c) => c.code).map((c) => [c.code, c]));
+        if (!live()) return;
         useTimetableStore.getState().setEntries(
           slots.map((slot) => {
             const course = byCode.get(slot.courseCode);
@@ -122,14 +145,18 @@ async function run(): Promise<void> {
       }),
       section(async () => {
         const fees = parseFees(await fetchHtml(PAGES.fees));
-        const assigned = (await courses()).map((c) => ({ code: c.code, name: c.name, creditHours: c.creditHours ?? 0 }));
-        useFeeStore.getState().setFees({ ...fees, courses: assigned.length ? assigned : undefined });
+        const list = await courses();
+        const assigned = list.map((c) => ({ code: c.code, name: c.name, creditHours: c.creditHours ?? 0 }));
+        if (!live()) return;
+        useFeeStore.getState().setFees({ ...fees, courses: coursesFailed ? cachedFeeCourses : assigned.length ? assigned : undefined });
       }),
       section(async () => {
-        useAdmitCardStore.getState().setCards(parseAdmitCards(await fetchHtml(PAGES.admitCards)));
+        const cards = parseAdmitCards(await fetchHtml(PAGES.admitCards));
+        if (live()) useAdmitCardStore.getState().setCards(cards);
       }),
     ]);
 
+    if (!live()) return;
     if (anySucceeded) {
       useSyncStore.getState().markSynced();
       await captureWebViewSession().catch(() => {});
@@ -143,27 +170,70 @@ async function run(): Promise<void> {
   } catch (error) {
     report(error instanceof PortalError ? error.message : 'Sync failed.');
   } finally {
-    useAttendanceStore.getState().setSyncProgress(null);
-    useAttendanceStore.getState().setSyncing(false);
+    if (live()) {
+      useAttendanceStore.getState().setSyncProgress(null);
+      useAttendanceStore.getState().setSyncing(false);
+    }
   }
 }
 
 let inFlight: Promise<void> | null = null;
 
-/**
- * Syncs everything from the portal. Only one sync runs at a time: a second call joins the one in
- * progress. `quiet` is for automatic syncs, whose failures shouldn't interrupt the student.
- */
-export function syncPortal({ quiet = false }: { quiet?: boolean } = {}): Promise<void> {
+function start(quiet: boolean): Promise<void> {
   if (!inFlight) {
     quietRun = quiet;
-    inFlight = run().finally(() => {
-      inFlight = null;
+    const current = run().finally(() => {
+      if (inFlight === current) inFlight = null;
     });
+    inFlight = current;
   } else if (!quiet) {
     quietRun = false;
   }
   return inFlight;
+}
+
+export type SyncResult = { offline?: boolean };
+
+/** A sync skipped for being offline; autoSync runs it once the connection returns. */
+let pendingWhileOffline = false;
+
+/** True (once) if a sync was skipped while offline. */
+export function consumePendingOfflineSync(): boolean {
+  const pending = pendingWhileOffline;
+  pendingWhileOffline = false;
+  return pending;
+}
+
+const OFFLINE: SyncResult = { offline: true };
+
+/**
+ * Syncs everything from the portal. Only one sync runs at a time: a second call joins the one in
+ * progress. `quiet` is for automatic syncs, whose failures shouldn't interrupt the student.
+ * Offline it returns `{ offline: true }` at once without showing a spinner: a quiet sync trusts the
+ * last known state, a manual one checks the connection afresh first.
+ */
+export async function syncPortal({ quiet = false }: { quiet?: boolean } = {}): Promise<SyncResult> {
+  if (inFlight) {
+    await start(quiet);
+    return {};
+  }
+  const status = quiet ? useNetworkStore.getState().status : await refreshNetworkState();
+  if (status === 'offline') {
+    pendingWhileOffline = true;
+    return OFFLINE;
+  }
+  await start(quiet);
+  return {};
+}
+
+/** Abandons the sync in progress (on sign-out): it keeps running but its results are thrown away. */
+export function cancelSync(): void {
+  generation += 1;
+  inFlight = null;
+  pendingWhileOffline = false;
+  const attendance = useAttendanceStore.getState();
+  attendance.setSyncProgress(null);
+  attendance.setSyncing(false);
 }
 
 export const isSyncInFlight = () => inFlight !== null;

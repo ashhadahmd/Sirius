@@ -2,6 +2,7 @@ import React from 'react';
 import { TABULAR } from '../theme/tokens';
 import { Text, View } from 'react-native';
 import { useAttendanceStore } from '../store/useAttendanceStore';
+import { useNetworkStore } from '../store/useNetworkStore';
 import { useSyncStore } from '../store/useSyncStore';
 
 function ago(ms: number): string {
@@ -16,12 +17,14 @@ function ago(ms: number): string {
 
 const STALE_AFTER_MS = 60 * 60_000;
 
-/** Green when recently updated, primary while updating, amber after a failure or when the data is old. */
+/** Green when recently updated, primary while updating, amber after a failure or when the data is old; neutral offline. */
 export function SyncDot({ now }: { now: Date }) {
   const last = useSyncStore((s) => s.lastSyncedAt);
   const syncing = useAttendanceStore((s) => s.syncing);
   const error = useAttendanceStore((s) => s.error);
-  const tone = syncing ? 'bg-primary' : error || !last || now.getTime() - last > STALE_AFTER_MS ? 'bg-warn' : 'bg-success';
+  const network = useNetworkStore((s) => s.status);
+  // Offline is a normal state, not an error: no amber. No internet is worth a look: amber.
+  const tone = network === 'offline' ? 'bg-subtle' : network === 'limited' && !syncing ? 'bg-warn' : syncing ? 'bg-primary' : error || !last || now.getTime() - last > STALE_AFTER_MS ? 'bg-warn' : 'bg-success';
   return <View className={`w-2 h-2 rounded-full mr-3 ${tone}`} />;
 }
 
@@ -30,6 +33,16 @@ export function SyncStatus({ now }: { now: Date }) {
   const last = useSyncStore((s) => s.lastSyncedAt);
   const syncing = useAttendanceStore((s) => s.syncing);
   const error = useAttendanceStore((s) => s.error);
+  const network = useNetworkStore((s) => s.status);
+
+  if (network === 'offline' || (network === 'limited' && !syncing)) {
+    const reason = network === 'offline' ? 'Offline' : 'Connected, no internet';
+    return (
+      <Text className="text-[12px] mt-0.5 text-muted" style={TABULAR} numberOfLines={1} accessibilityLiveRegion="polite">
+        {last ? `${reason} · Saved ${ago(now.getTime() - last)}` : `${reason} · Not synced yet`}
+      </Text>
+    );
+  }
 
   const text = syncing ? 'Updating…' : error ? `Couldn't update${last ? ` · from ${ago(now.getTime() - last)}` : ''}` : last ? `Updated ${ago(now.getTime() - last)}` : 'Not synced yet';
   return (
