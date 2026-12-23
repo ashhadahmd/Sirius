@@ -36,7 +36,7 @@ export function BiometricOffer() {
     setLabel(null);
   };
   const enable = async () => {
-    const ok = await authenticate(`Turn on ${label} for Sirius`);
+    const ok = (await authenticate(`Turn on ${label} for Sirius`)) === 'ok';
     if (ok) useSecurityStore.getState().setBiometricLock(true);
     else useSecurityStore.getState().markOffered();
     setLabel(null);

@@ -1,8 +1,42 @@
-import React, { useEffect, type ReactNode } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import React, { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { BackHandler, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { create } from 'zustand';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 import { FADE_ENTER, FADE_EXIT, SHEET_ENTER, SHEET_EXIT } from '../../theme/motion';
+
+/**
+ * Where a sheet is drawn: over the whole app (sheets mounted beside the navigator, like Sign out), or
+ * inside a screen (like a fee bill's banks). TalkBack doesn't respect accessibilityViewIsModal on
+ * Android, so whatever is behind an open sheet hides itself from screen readers (`BehindSheets`).
+ */
+type SheetLayer = 'app' | 'screen';
+
+const useOpenSheets = create<Record<SheetLayer, number>>(() => ({ app: 0, screen: 0 }));
+const SheetLayerContext = createContext<SheetLayer>('app');
+
+/** Sheets inside this (the navigator's screens) count as screen sheets. */
+export function ScreenSheetLayer({ children }: { children: ReactNode }) {
+  return <SheetLayerContext.Provider value="screen">{children}</SheetLayerContext.Provider>;
+}
+
+/**
+ * Content a sheet can open over: hidden from TalkBack and VoiceOver while one is open, so swiping
+ * can't reach buttons behind the dimmed backdrop. `layer` says which sheets it sits behind: 'app'
+ * for the whole navigator, 'screen' for a screen's own content (its sheet sits outside this).
+ */
+export function BehindSheets({ layer, style, children }: { layer: SheetLayer; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const covered = useOpenSheets((s) => (layer === 'app' ? s.app > 0 : s.app > 0 || s.screen > 0));
+  return (
+    <View
+      style={[{ flex: 1 }, style]}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={covered}
+    >
+      {children}
+    </View>
+  );
+}
 
 type Props = {
   visible: boolean;
@@ -17,6 +51,13 @@ type Props = {
 
 export function BottomSheet({ visible, onClose, children, surface = 'surface', backdropLabel = 'Close', zIndex = 900 }: Props) {
   const insets = useSafeAreaInsets();
+  const layer = useContext(SheetLayerContext);
+
+  useEffect(() => {
+    if (!visible) return;
+    useOpenSheets.setState((s) => ({ [layer]: s[layer] + 1 }));
+    return () => useOpenSheets.setState((s) => ({ [layer]: s[layer] - 1 }));
+  }, [visible, layer]);
 
   useEffect(() => {
     if (!visible) return;

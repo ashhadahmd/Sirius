@@ -174,6 +174,8 @@ type Props = {
   autoEgg?: boolean;
   /** 0 → 1 while the galaxy is being uncovered: the star and text fade in where they already sit. */
   reveal?: SharedValue<number>;
+  /** Drives the star's animation (0 to 1) instead of letting it play on its own, e.g. by a pull. */
+  starProgress?: SharedValue<number>;
   /** Band only: the height of the top slice the star and text are centred in (where the pull rests open). */
   bandFocus?: number;
   style?: StyleProp<ViewStyle>;
@@ -185,7 +187,7 @@ type Props = {
  * Easter egg: a meteor shower, Sirius B circling its star, and a one-line whisper.
  * Everything animates on the UI thread and stops on unmount; Reduce Motion keeps it still.
  */
-export function GalaxyLoader({ variant = 'card', height = 148, title, subtitle, children, loaderSize, autoEgg = false, reveal, bandFocus, style }: Props) {
+export function GalaxyLoader({ variant = 'card', height = 148, title, subtitle, children, loaderSize, autoEgg = false, reveal, starProgress, bandFocus, style }: Props) {
   const reduceMotion = useReducedMotion();
   // Lite mode (low-end phone, Battery Saver, Reduce Motion): the sky rests; a tapped egg still plays.
   const lite = useLiteMotion();
@@ -301,7 +303,7 @@ export function GalaxyLoader({ variant = 'card', height = 148, title, subtitle, 
       >
         <View style={{ width: starSize, height: starSize }}>
           {band ? <StarGlow size={starSize} /> : null}
-          <SiriusLoader size={starSize} variant="onDark" accessibilityLabel={title ?? 'Loading'} />
+          <SiriusLoader size={starSize} variant="onDark" accessibilityLabel={title ?? 'Loading'} progress={starProgress} />
           {egg ? <SiriusB radius={starSize * 0.62} animate={!reduceMotion} /> : null}
           {band && egg ? (
             // Just under the visible star (it fills the middle half of its canvas), inside the slice the

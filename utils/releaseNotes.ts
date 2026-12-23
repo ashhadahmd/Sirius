@@ -1,21 +1,17 @@
-import { CloudOff, Coffee, Download, Orbit, Palette, Receipt, Share2, Sparkles, Wifi, Wrench, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CloudOff, KeyRound, LifeBuoy, ShieldCheck, Sparkles, Wifi, type LucideIcon } from 'lucide-react-native';
 
 export type Note = { icon: LucideIcon; title: string; detail: string };
 
 /** Shown in the welcome sheet's "What's new" tab. Update with every release. */
 export const WHATS_NEW: { version: string; notes: Note[] } = {
-  version: '2.2.0',
+  version: '2.2.1',
   notes: [
-    { icon: Sparkles, title: 'Pull down to sync', detail: 'Pull any screen down to uncover the galaxy and refresh your portal data.' },
-    { icon: Orbit, title: 'Your week, wrapped', detail: 'A Home card that steps through your week: the busiest day, the earliest class, your second home and more.' },
-    { icon: Coffee, title: 'Free time today', detail: 'See the breaks between your classes, and how long you have left in the one you’re in.' },
-    { icon: CloudOff, title: 'Works offline', detail: 'Your saved attendance, timetable and fees stay readable with no signal, and Sirius syncs itself once you’re back.' },
-    { icon: Wifi, title: 'Ready for campus Wi-Fi', detail: 'If the Wi-Fi is connected but has no internet yet, Sirius tells you instead of just failing.' },
-    { icon: Receipt, title: 'Clearer fee bills', detail: 'Overdue bills are marked as overdue, with the date they were due.' },
-    { icon: Share2, title: 'Share admit cards', detail: 'Send a saved admit card straight from the app.' },
-    { icon: Download, title: 'One-tap updates', detail: 'Update buttons now download the new version directly.' },
-    { icon: Palette, title: 'Cleaner light mode', detail: 'The sync pill no longer flashes dark, and the app’s background stays in its theme between screens.' },
-    { icon: Wrench, title: 'Steadier syncing', detail: 'Faster recovery when the portal misbehaves, and many small fixes.' },
+    { icon: ArrowLeftRight, title: 'Smoother tab swiping', detail: 'Tabs follow your finger and always settle on a tab, and a swipe while a course opens no longer switches tabs behind it.' },
+    { icon: Sparkles, title: 'Pull all the way to sync', detail: 'Sync starts only when you pull down to the stop, and the star turns as you pull.' },
+    { icon: CloudOff, title: 'Honest sync status', detail: 'If the portal can’t give Sirius one section, like fees, Home says which one didn’t update instead of showing everything as fresh.' },
+    { icon: Wifi, title: 'Better on patchy Wi-Fi', detail: 'Brief network drops are retried quietly instead of showing an error.' },
+    { icon: KeyRound, title: 'Stay signed in', detail: 'Your sign-in is saved safely even if your phone closes Sirius at the wrong moment.' },
+    { icon: ShieldCheck, title: 'Stronger app lock', detail: 'With the lock on, Sirius stays hidden in the app switcher and from screenshots, and tells you why an unlock didn’t work.' },
+    { icon: LifeBuoy, title: 'Recovers from problems', detail: 'If a screen runs into trouble, Sirius offers Try again instead of closing.' },
   ],
 };
-

@@ -6,10 +6,12 @@ import { useAdmitCardStore } from '../store/useAdmitCardStore';
 import { usePromptStore } from '../store/usePromptStore';
 import { openAdmitCards } from '../utils/admitCards';
 import { pushOnce } from '../utils/navigation';
+import { useNow } from '../utils/clock';
 import { Banner } from './ui/Banner';
 
 /** Shown while an admit card is open for download and the student hasn't dismissed it. */
-export function AdmitCardBanner({ now }: { now: Date }) {
+export function AdmitCardBanner() {
+  const now = useNow();
   const cards = useAdmitCardStore((s) => s.cards);
   const seen = usePromptStore((s) => s.admitSeen);
   const card = openAdmitCards(cards, now).find((c) => !seen.includes(c.id));

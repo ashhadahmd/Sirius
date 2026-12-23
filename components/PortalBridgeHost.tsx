@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { HIDDEN_WEBVIEW_PROPS, HIDDEN_WEBVIEW_STYLE } from './TypedWebView';
 import { TypedWebView, WebViewHandle } from './TypedWebView';
-import { PORTAL_ORIGIN, PORTAL_PATHS } from '../services/portal/config';
+import { hostOf, MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS } from '../services/portal/config';
 import {
   attachBridge,
   BRIDGE_READY_PROBE,
@@ -15,6 +15,14 @@ import {
 import { restoreSavedSession } from '../services/portal/auth';
 import { useAuthStore } from '../store/useAuthStore';
 import { useNetworkStore } from '../store/useNetworkStore';
+
+/**
+ * Where the hidden page may go: the portal, and Microsoft's sign-in page (the portal sends it there
+ * when the session has expired; the bridge then heads back by itself). Nothing else ever loads in it:
+ * no ads, no outside redirects, and no other app opened from it.
+ */
+const BRIDGE_HOSTS = new Set([PORTAL_HOST, MICROSOFT_LOGIN_HOST]);
+const mayLoad = (url: string) => url === 'about:blank' || (url.startsWith('https://') && BRIDGE_HOSTS.has(hostOf(url) ?? ''));
 
 /** Lets Home's entrance play before the WebView starts up and competes for the first frames. */
 const MOUNT_DELAY_MS = 380;
@@ -65,7 +73,11 @@ function BridgeWebView() {
         ref={ref}
         source={{ uri: `${PORTAL_ORIGIN}${PORTAL_PATHS.login}` }}
         injectedJavaScript={BRIDGE_READY_PROBE}
-        onMessage={(e) => handleBridgeMessage(e.nativeEvent.data)}
+        onMessage={(e) => handleBridgeMessage(e.nativeEvent.data, hostOf(e.nativeEvent.url))}
+        // Every address goes through mayLoad: a narrower whitelist would hand the rest to the phone to open.
+        originWhitelist={['*']}
+        onShouldStartLoadWithRequest={(req) => req.isTopFrame === false || mayLoad(req.url)}
+        setSupportMultipleWindows={false}
         onLoadStart={markBridgeLoading}
         onError={(e) => {
           // A cancelled load (we navigated away ourselves) isn't a failure.

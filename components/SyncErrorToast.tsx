@@ -14,7 +14,10 @@ const TAB_BAR_HEIGHT = 64;
 
 /** Explains a failed pull-to-refresh on any screen; tap to dismiss, gone by itself after 4 s. */
 export function SyncErrorToast() {
-  const { message, kind, id, hide } = useToastStore();
+  const message = useToastStore((s) => s.message);
+  const kind = useToastStore((s) => s.kind);
+  const id = useToastStore((s) => s.id);
+  const hide = useToastStore((s) => s.hide);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const onTabs = usePathname() === '/home';

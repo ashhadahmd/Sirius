@@ -16,7 +16,8 @@ import { useSignOutStore } from '../store/useSignOutStore';
 import { useSecurityStore } from '../store/useSecurityStore';
 import { useAdmitCardStore } from '../store/useAdmitCardStore';
 import { openAdmitCards } from '../utils/admitCards';
-import { authenticate, useBiometricSupport } from '../utils/biometrics';
+import { authMessage, authenticate, useBiometricSupport } from '../utils/biometrics';
+import { useToastStore } from '../store/useToastStore';
 import { useThemeStore, type ThemePreference } from '../store/useThemeStore';
 import { SyncingPill } from '../components/SyncingPill';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
@@ -42,7 +43,8 @@ export default function ProfileScreen() {
   const biometrics = useBiometricSupport();
   const profile = useProfile();
   const fees = useFeeSummary();
-  const { preference, setPreference } = useThemeStore();
+  const preference = useThemeStore((s) => s.preference);
+  const setPreference = useThemeStore((s) => s.setPreference);
 
   const regNo = profile?.regNo || (email ? email.split('@')[0].toUpperCase() : '');
   const status = profile?.status;
@@ -78,17 +80,22 @@ export default function ProfileScreen() {
   const handleSignOut = useSignOutStore((s) => s.open);
 
   const lockLabel = biometrics?.label ?? 'Biometric unlock';
+  // The lock also turns on screen protection (AppLockGate), so say so before and after turning it on.
   const lockSubtitle = biometricLock
-    ? 'Asked when you open Sirius'
+    ? 'Asked when you open Sirius. Screenshots and screen recording are off'
     : biometrics?.reason === 'not-enrolled'
       ? `Set up ${lockLabel} in your phone's settings first`
       : biometrics?.reason === 'no-hardware'
         ? 'Not available on this phone'
-        : 'Off';
+        : 'Off. Turning it on also blocks screenshots';
   const canToggle = biometricLock || !!biometrics?.available;
   const toggleLock = async (next: boolean) => {
-    const ok = await authenticate(next ? `Turn on ${lockLabel} for Sirius` : `Turn off ${lockLabel} for Sirius`);
-    if (ok) useSecurityStore.getState().setBiometricLock(next);
+    const result = await authenticate(next ? `Turn on ${lockLabel} for Sirius` : `Turn off ${lockLabel} for Sirius`);
+    if (result === 'ok') useSecurityStore.getState().setBiometricLock(next);
+    else {
+      const message = authMessage(result, lockLabel);
+      if (message) useToastStore.getState().show(message);
+    }
   };
 
   return (

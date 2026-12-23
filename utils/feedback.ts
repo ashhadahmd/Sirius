@@ -2,7 +2,7 @@ import { Linking, Platform } from 'react-native';
 import { CURRENT_VERSION, REPO_URL } from '../services/updateService';
 import { useAttendanceStore } from '../store/useAttendanceStore';
 import { useNetworkStore } from '../store/useNetworkStore';
-import { useSyncStore } from '../store/useSyncStore';
+import { SECTION_LABELS, useSyncStore } from '../store/useSyncStore';
 
 export const SUPPORT_EMAIL = '2023f-bcs-023@ssuet.edu.pk';
 /** GitHub issue forms (.github/ISSUE_TEMPLATE), for people with a GitHub account. */
@@ -19,13 +19,14 @@ function ago(ms: number): string {
 
 /** App and phone details for a bug report, with nothing personal: no name, roll number, email or cookies. */
 export function diagnostics(): string {
-  const last = useSyncStore.getState().lastSyncedAt;
+  const { lastSyncedAt: last, failedSections } = useSyncStore.getState();
   const error = useAttendanceStore.getState().error;
   return [
     `Sirius ${CURRENT_VERSION}`,
     `${Platform.OS === 'ios' ? 'iOS' : 'Android'} ${Platform.Version}`,
     `Last sync: ${last ? ago(Date.now() - last) : 'never'}`,
     `Last sync error: ${error ?? 'none'}`,
+    `Not updated: ${failedSections.length ? failedSections.map((s) => SECTION_LABELS[s]).join(', ') : 'none'}`,
     `Network: ${useNetworkStore.getState().status}`,
   ].join('\n');
 }

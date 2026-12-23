@@ -3,7 +3,7 @@
     "name": "Sirius",
     "slug": "sirius",
     "scheme": "sirius",
-    "version": "2.2.0",
+    "version": "2.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,8 +13,12 @@
         "foregroundImage": "./assets/adaptive-icon-foreground.png",
         "monochromeImage": "./assets/monochrome-icon.png"
       },
-      "predictiveBackGestureEnabled": false,
-      "package": "com.ashhadahmd.sirius"
+      "predictiveBackGestureEnabled": true,
+      "package": "com.ashhadahmd.sirius",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
     },
     "plugins": [
       "expo-router",

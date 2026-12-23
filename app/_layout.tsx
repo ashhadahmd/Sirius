@@ -10,6 +10,8 @@ import { AppLockGate } from '../components/AppLockGate';
 import { SyncErrorToast } from '../components/SyncErrorToast';
 import { SignOutSheet } from '../components/SignOutSheet';
 import { WelcomeSheet } from '../components/WelcomeSheet';
+import { CrashScreen } from '../components/CrashScreen';
+import { BehindSheets, ScreenSheetLayer } from '../components/ui/BottomSheet';
 import { SCREEN_ANIMATION } from '../theme/motion';
 import { releaseNavigationLock } from '../utils/navigation';
 import * as SplashScreen from 'expo-splash-screen';
@@ -19,6 +21,9 @@ import '../store/useThemeStore';
 import { startNetworkMonitor } from '../store/useNetworkStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** A screen that crashes while drawing shows a calm fallback with Try again, instead of closing the app. */
+export { CrashScreen as ErrorBoundary };
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();
@@ -41,18 +46,23 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={navTheme}>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{ headerShown: false, animation: SCREEN_ANIMATION, contentStyle: { backgroundColor: colors.canvas } }}
-        screenListeners={{ transitionEnd: releaseNavigationLock }}
-      >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="home" />
-        <Stack.Screen name="subject/[id]" />
-        <Stack.Screen name="fees" />
-        <Stack.Screen name="admit-cards" />
-        <Stack.Screen name="about" />
-      </Stack>
+      {/* Screens hide from screen readers while an app-wide sheet (Sign out, Welcome) is open. */}
+      <BehindSheets layer="app">
+        <ScreenSheetLayer>
+          <Stack
+            screenOptions={{ headerShown: false, animation: SCREEN_ANIMATION, contentStyle: { backgroundColor: colors.canvas } }}
+            screenListeners={{ transitionEnd: releaseNavigationLock }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" />
+            <Stack.Screen name="home" />
+            <Stack.Screen name="subject/[id]" />
+            <Stack.Screen name="fees" />
+            <Stack.Screen name="admit-cards" />
+            <Stack.Screen name="about" />
+          </Stack>
+        </ScreenSheetLayer>
+      </BehindSheets>
       <PortalBridgeHost />
       <SilentSignInHost />
       <SyncErrorToast />

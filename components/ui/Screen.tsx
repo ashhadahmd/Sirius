@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * The top inset from the root SafeAreaProvider, which is already measured by the time a screen
- * mounts. A native SafeAreaView inside PagerView waits for Android to send it insets after the
+ * mounts. A native SafeAreaView inside the tab pager waits for Android to send it insets after the
  * first layout, so the screen draws under the status bar and then drops down; this avoids that.
  * On a cold start the provider can still report 0 for a frame, so Android falls back to the
  * status bar height, which React Native knows up front.

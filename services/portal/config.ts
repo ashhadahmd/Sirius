@@ -15,6 +15,11 @@ export const PORTAL_PATHS = {
 
 export const MICROSOFT_LOGIN_HOST = 'login.microsoftonline.com';
 
+/** The host of an http(s) URL ("student.ssuet.edu.pk"), or null for anything else. */
+export function hostOf(url: string | undefined): string | null {
+  return (url && /^https?:\/\/([^/?#:]+)/i.exec(url)?.[1]?.toLowerCase()) || null;
+}
+
 export const UNIVERSITY_EMAIL_DOMAIN = 'ssuet.edu.pk';
 
 export const LOGIN_STATE_COOKIE = 'Lms.Microsoft.LoginState';

@@ -51,7 +51,9 @@ function rollNumberInput(text: string): string {
 }
 
 export default function LoginScreen() {
-  const { isAuthenticated, email: savedEmail, setSignedIn } = useAuthStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const savedEmail = useAuthStore((s) => s.email);
+  const setSignedIn = useAuthStore((s) => s.setSignedIn);
   const { colors } = useTheme();
   const [input, setInput] = useState('');
   const [useDifferentAccount, setUseDifferentAccount] = useState(false);

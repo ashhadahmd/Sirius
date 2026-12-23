@@ -8,7 +8,7 @@ import { useAppActive } from '../utils/appState';
 import { useLiteMotion } from '../utils/liteMotion';
 import { SkeletonCard, useFirstSync } from '../components/ui/Skeleton';
 import { pushOnce } from '../utils/navigation';
-import { useTabs } from './tabs';
+import { useTabActions, useTabIndex } from './tabs';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { AdmitCardBanner, ShareBanner } from '../components/HomeBanners';
 import { FreeTimeCard } from '../components/FreeTimeCard';
@@ -51,13 +51,19 @@ function ringTone(percentage: number): 'brand' | 'warn' | 'danger' {
   return percentage >= 70 ? 'warn' : 'danger';
 }
 
-function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
-  const { goTo, index } = useTabs();
-  // The sheen only runs while Home is the screen in front of the student.
+/** Home is the screen in front of the student: focused, on the Home tab, with the app open. */
+function useHomeInFront(): boolean {
   const focused = useIsFocused();
-  const active = useAppActive();
+  const appActive = useAppActive();
+  const onHomeTab = useTabIndex() === 0;
+  return focused && onHomeTab && appActive;
+}
+
+function HeroCard({ summary }: { summary: AttendanceSummary | null }) {
+  const { goTo } = useTabActions();
+  // The sheen only runs while Home is the screen in front of the student.
   const lite = useLiteMotion();
-  const sheen = focused && index === 0 && active && !lite;
+  const sheen = useHomeInFront() && !lite;
   const chip = heroChip(summary);
   const shortCount = summary?.short.length ?? 0;
   const atRiskCount = summary?.atRisk.length ?? 0;
@@ -159,7 +165,7 @@ const classesLeft = (n: number) => (n === 0 ? 'Last class today' : `${plural(n, 
 function NextClassTile({ slots }: { slots: ClassSlot[] | null }) {
   const now = useNow();
   const { today, current, following, left, started } = dayProgress(slots ?? [], now);
-  const { goTo } = useTabs();
+  const { goTo } = useTabActions();
   const open = () => goTo('timetable');
 
   if (!slots) {
@@ -259,7 +265,7 @@ function FeesTile({ fees }: { fees: FeeSummary | null }) {
 }
 
 function AlertStrip({ short, atRisk }: { short: Subject[]; atRisk: Subject[] }) {
-  const { goTo } = useTabs();
+  const { goTo } = useTabActions();
   const { colors } = useTheme();
   const isShort = short.length > 0;
   const list = isShort ? short : atRisk;
@@ -296,19 +302,29 @@ function AlertStrip({ short, atRisk }: { short: Subject[]; atRisk: Subject[] }) 
   );
 }
 
+/** Today's date over the name: the only part of the header that changes with the clock. */
+function EyebrowDate() {
+  const now = useNow();
+  return (
+    <Text className="text-subtle text-xs font-semibold tracking-wider" style={TABULAR}>
+      {formatEyebrowDate(now)}
+    </Text>
+  );
+}
+
+/** The Wrapped card only moves on by itself while Home is in front of the student. */
+function WrappedCard(props: Omit<React.ComponentProps<typeof WeekWrapped>, 'playing'>) {
+  return <WeekWrapped {...props} playing={useHomeInFront()} />;
+}
+
 export default function HomeScreen() {
-  const { goTo, index: tabIndex } = useTabs();
-  // The Wrapped card only moves on by itself while Home is in front of the student.
-  const focused = useIsFocused();
-  const appActive = useAppActive();
-  const homeInFront = focused && tabIndex === 0 && appActive;
+  const { goTo } = useTabActions();
   const email = useAuthStore((s) => s.email);
   const profile = useProfile();
   const attendance = useAttendance();
   const timetable = useTimetable();
   const fees = useFeeSummary();
   const { colors } = useTheme();
-  const now = useNow();
 
   const regNo = profile?.regNo || (email ? email.split('@')[0].toUpperCase() : '');
   const title = profile?.name || regNo || 'Welcome';
@@ -340,9 +356,7 @@ export default function HomeScreen() {
           {/* Header */}
           <Animated.View entering={staggeredEnter(0)} className="flex-row items-center pt-4 pb-5">
             <View className="flex-1 mr-3">
-              <Text className="text-subtle text-xs font-semibold tracking-wider" style={TABULAR}>
-                {formatEyebrowDate(now)}
-              </Text>
+              <EyebrowDate />
               <Text className="text-foreground text-2xl font-bold tracking-tight mt-1" numberOfLines={1}>
                 {title}
               </Text>
@@ -360,7 +374,7 @@ export default function HomeScreen() {
 
           <Animated.View layout={LAYOUT_TRANSITION} className="gap-3">
             <UpdateBanner />
-            <AdmitCardBanner now={now} />
+            <AdmitCardBanner />
             {firstLaunchOffline ? (
               <Animated.View entering={staggeredEnter(1)}>
                 <OfflineEmptyState reason={firstLaunchOffline} />
@@ -404,18 +418,18 @@ export default function HomeScreen() {
 
             {timetable && timetable.length > 0 && !firstLaunchOffline ? (
               <Animated.View entering={staggeredEnter(4)} layout={LAYOUT_TRANSITION}>
-                <WeekWrapped slots={timetable} subjects={attendance?.subjects ?? []} playing={homeInFront} />
+                <WrappedCard slots={timetable} subjects={attendance?.subjects ?? []} />
               </Animated.View>
             ) : null}
 
             <Animated.View entering={staggeredEnter(4)} layout={LAYOUT_TRANSITION}>
               <SurfaceCard className="flex-row items-center px-4 py-3">
-                <SyncDot now={now} />
+                <SyncDot />
                 <View className="flex-1 mr-3">
                   <Text className="text-foreground text-sm font-medium" numberOfLines={1}>
                     IEMS Student Portal
                   </Text>
-                  <SyncStatus now={now} />
+                  <SyncStatus />
                 </View>
                 <PressableScale
                   onPress={() => Linking.openURL(PORTAL_ORIGIN)}

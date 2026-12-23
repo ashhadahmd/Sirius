@@ -34,15 +34,51 @@ let prompting = 0;
 /** True while the system biometric prompt is up; it takes the app out of the 'active' state. */
 export const isAuthenticating = () => prompting > 0;
 
-export async function authenticate(promptMessage: string): Promise<boolean> {
+/**
+ * How a biometric prompt ended: unlocked, dismissed by the student (or the system, e.g. switching
+ * apps), too many tries (the phone has paused biometrics for a while), biometrics no longer set up
+ * on the phone, or anything else.
+ */
+export type AuthResult = 'ok' | 'cancelled' | 'lockout' | 'unavailable' | 'failed';
+
+export async function authenticate(promptMessage: string): Promise<AuthResult> {
   prompting += 1;
   try {
     const result = await LocalAuthentication.authenticateAsync({ promptMessage, cancelLabel: 'Cancel', disableDeviceFallback: false });
-    return result.success;
+    if (result.success) return 'ok';
+    switch (result.error) {
+      case 'user_cancel':
+      case 'system_cancel':
+      case 'app_cancel':
+      case 'user_fallback':
+        return 'cancelled';
+      case 'lockout':
+        return 'lockout';
+      case 'not_enrolled':
+      case 'not_available':
+      case 'passcode_not_set':
+        return 'unavailable';
+      default:
+        return 'failed';
+    }
   } catch {
-    return false;
+    return 'failed';
   } finally {
     prompting -= 1;
+  }
+}
+
+/** What to tell the student after a prompt that didn't unlock, or null when there's nothing to say. */
+export function authMessage(result: AuthResult, label: string): string | null {
+  switch (result) {
+    case 'lockout':
+      return `Too many tries. Unlock your phone with its PIN or pattern, then try ${label} again.`;
+    case 'unavailable':
+      return `${label} isn't set up on this phone any more. Set it up in Settings, or sign out.`;
+    case 'failed':
+      return `${label} didn't recognise you. Try again.`;
+    default:
+      return null;
   }
 }
 

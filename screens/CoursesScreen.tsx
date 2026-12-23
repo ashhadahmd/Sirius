@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { TABULAR } from '../theme/tokens';
 import { GalaxyPull } from '../components/GalaxyPull';
 import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { BookOpen } from 'lucide-react-native';
@@ -10,7 +10,7 @@ import type { Subject } from '../services/portal/types';
 import { useAttendance, useSubjectDetails } from '../store/selectors';
 import { SubjectCard } from '../components/SubjectCard';
 import { SyncingPill } from '../components/SyncingPill';
-import { useTabs } from './tabs';
+import { useCoursesParams } from './tabs';
 import { EmptyState } from '../components/ui/EmptyState';
 import { OfflineEmptyState, useFirstLaunchOffline } from '../components/OfflineEmptyState';
 import { SkeletonList, useFirstSync } from '../components/ui/Skeleton';
@@ -32,7 +32,7 @@ const matches = (filter: Filter, status: AttendanceStatus) => filter === 'all' |
 function FilterPills({ filter, onChange, counts }: { filter: Filter; onChange: (f: Filter) => void; counts: Record<Filter, number> }) {
   const visible = FILTERS.filter((f) => f.value === 'all' || counts[f.value] > 0);
   return (
-    <ScrollView
+    <PullScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
@@ -61,7 +61,7 @@ function FilterPills({ filter, onChange, counts }: { filter: Filter; onChange: (
           </Pressable>
         );
       })}
-    </ScrollView>
+    </PullScrollView>
   );
 }
 
@@ -84,7 +84,7 @@ export default function CoursesScreen() {
   const firstSync = useFirstSync();
   const firstLaunchOffline = useFirstLaunchOffline();
 
-  const params = useTabs().coursesParams;
+  const params = useCoursesParams();
   useEffect(() => {
     if (params.filter && FILTERS.some((f) => f.value === params.filter)) setSelected(params.filter as Filter);
   }, [params.filter, params.at]);

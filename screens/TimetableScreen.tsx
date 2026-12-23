@@ -19,7 +19,7 @@ import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { CARD_RADIUS, SurfaceCard } from '../components/ui/SurfaceCard';
 import { useSvgId } from '../components/ui/useSvgId';
 import { BREAK_MIN, dayProgress, formatDuration, formatLongDay, formatMonthYear, minutesOf, shortWeekday } from '../utils/time';
-import { useNow } from '../utils/clock';
+import { useNowByMinute } from '../utils/clock';
 import { FADE_ENTER, FADE_EXIT, SPRING, staggeredEnter } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 
@@ -290,7 +290,8 @@ function FreeDay() {
 export default function TimetableScreen() {
   const slots = useTimetable();
   const profile = useProfile();
-  const now = useNow();
+  // Minutes are all the timetable shows; each period card only redraws when its own state changes.
+  const now = useNowByMinute();
   const today = useMemo(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()), [now.toDateString()]);
   const days = useMemo(() => weekDays(today, slots ?? []), [today, slots]);
   const todayIndex = days.findIndex((d) => sameDay(d, today));

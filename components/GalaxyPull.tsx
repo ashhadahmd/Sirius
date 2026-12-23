@@ -1,34 +1,31 @@
 import React, { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { GestureDetector, GestureStateManager, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from 'expo-haptics';
 import { useAttendanceStore } from '../store/useAttendanceStore';
 import { isEggPull, usePullRefreshStore } from '../store/usePullRefreshStore';
 import { SPRING } from '../theme/motion';
 import { GalaxyLoader, SPACE } from './ui/GalaxyLoader';
-import { TabsContext } from '../screens/tabs';
+import { TabActionsContext } from '../screens/tabs';
 
-/** Pull this far (after the rubber band) to sync on release. */
-const THRESHOLD = 88;
-/** Where the content rests open after a pull, and also the furthest it can be pulled: a hard stop, approached smoothly, so releasing never springs it back up. */
-const HOLD = 128;
-const MAX_PULL = HOLD;
-/** Exactly as tall as the furthest pull, so the galaxy is laid out for the space it can ever show. */
-const BAND = MAX_PULL;
-/** Finger travel before the drag is judged: down and mostly vertical is a pull, anything else isn't. */
-const SLOP = 8;
 /**
- * A downward drag at the top becomes a pull after this much travel: half Android's 8 dp touch slop,
- * so the pull claims the touch before the tab pager can start a sideways drag on a slightly
- * diagonal swipe (once the pull is active, the pager gets cancelled for the rest of that touch).
+ * Where the content rests open during a sync, and the furthest it can be pulled. A pull only syncs
+ * once it has come all the way down here: let go anywhere short of it and it folds back, no sync.
  */
-const PULL_SLOP = 4;
+const HOLD = 128;
+/** Exactly as tall as the furthest pull, so the galaxy is laid out for the space it can ever show. */
+const BAND = HOLD;
+/**
+ * Downward travel that makes it a pull: less than the tab pager's 12 pt sideways start, so a slightly
+ * diagonal pull wins. It fails at this much upward travel (the list scrolls instead) or at
+ * PULL_FAIL_X sideways (a tab swipe). Judged by Gesture Handler natively, in one arena with the pager.
+ */
+const PULL_START = 6;
+const PULL_FAIL_X = 10;
 /** Snapping open to HOLD and closing again: quick and without overshoot, so it feels locked in place. */
 const SNAP = { duration: 180, dampingRatio: 1, reduceMotion: SPRING.gentle.reduceMotion };
-/** Downward travel at which the galaxy starts mounting, a moment before the pull is confirmed. */
-const PREWARM = 2;
 /** The galaxy unmounts this long after the content has settled back. */
 const UNMOUNT_AFTER_MS = 250;
 
@@ -42,14 +39,15 @@ export type GalaxyPullScrollProps = {
 
 /**
  * Pull-to-refresh that pulls the whole screen (header included) down to uncover the galaxy behind it, like a sheet
- * being lifted off the night sky. Release past the threshold and the content rests open while the
+ * being lifted off the night sky. Pull all the way to the stop and release, and the content rests open while the
  * portal syncs, then settles back.
  *
- * The drag is a pan that only takes over at the very top of the list, when the first few points of
- * travel are downward and more vertical than sideways; otherwise it fails and the list scrolls (or the
- * pager swipes) as usual. Once it has taken over, nothing short of lifting the finger ends it, so a
- * thumb that arcs sideways mid-pull keeps pulling. It runs alongside the list's own scroll gesture,
- * which can't move past the top on Android anyway.
+ * The drag is a pan that is only enabled at the very top of the list, with Home's tab pager resting
+ * on a tab. It starts after a few points of downward travel and fails on upward or sideways travel,
+ * so the list scrolls (or the tabs swipe) as usual. While it's in play, the pager waits for it to fail
+ * (`block`), and once it has taken over, nothing short of lifting the finger ends it, so a thumb that
+ * arcs sideways mid-pull keeps pulling. It runs alongside the list's own scroll gesture, which can't
+ * move past the top on Android anyway.
  *
  * Distances come from the finger's screen position, never from the gesture's own translation: that
  * is measured inside the view the gesture is attached to, and measuring inside a view that is itself
@@ -68,25 +66,22 @@ export function GalaxyPull({
 }) {
   const pull = useSharedValue(0);
   const scrollY = useSharedValue(0);
-  const startX = useSharedValue(0);
   const startY = useSharedValue(0);
   const armed = useSharedValue(false);
-  const decided = useSharedValue(false);
-  const warmed = useSharedValue(false);
+  /** This pull is active: it stays enabled until the finger lifts, whatever else changes. */
+  const pulling = useSharedValue(false);
   /** Content is resting open for a sync: no new pull until it settles. */
   const holding = useSharedValue(false);
   /** A sync is already running (from a pull, the app opening, or the timer): no pull until it ends. */
   const busy = useSharedValue(useAttendanceStore.getState().syncing);
   /**
-   * Home's tab pager position, read on the UI thread with no delay (screens outside the tabs have no
-   * pager: it stays 0). A pull only starts with the pager resting exactly on a tab, and gives way if
-   * the pager starts moving. The pager itself is never switched off: switching it off mid-swipe
-   * froze it between two tabs.
+   * Home's tab pager, when inside the tabs (other screens have none: its position stays 0). A pull
+   * only starts with the pager resting exactly on a tab, and the pager waits for the pull to fail.
    */
+  const tabs = useContext(TabActionsContext);
   const noPager = useSharedValue(0);
-  const pagerPosition = useContext(TabsContext)?.position ?? noPager;
-  /** The tabs started sliding during this pull: fold back without syncing. */
-  const yielded = useSharedValue(false);
+  const pagerPosition = tabs?.position ?? noPager;
+  const pagerGesture = tabs?.pagerGesture;
   useEffect(
     () =>
       useAttendanceStore.subscribe((s) => {
@@ -130,72 +125,35 @@ export function GalaxyPull({
     },
   );
 
+  const canPull = useDerivedValue(() => {
+    if (pulling.value) return true;
+    const page = pagerPosition.value;
+    return !holding.value && !busy.value && scrollY.value <= 1 && Math.abs(page - Math.round(page)) <= 0.002;
+  });
+
   const pan = usePanGesture({
-    manualActivation: true,
-    onTouchesDown: (e) => {
+    enabled: canPull,
+    maxPointers: 1,
+    activeOffsetY: PULL_START,
+    failOffsetY: -PULL_START,
+    failOffsetX: [-PULL_FAIL_X, PULL_FAIL_X],
+    // Outside Home's tabs there's no pager: undefined blocks nothing.
+    block: pagerGesture,
+    onActivate: (e) => {
       'worklet';
-      const touch = e.allTouches[0];
-      if (!touch || holding.value || busy.value) {
-        GestureStateManager.fail(e.handlerTag);
-        return;
-      }
-      const page = pagerPosition.value;
-      if (Math.abs(page - Math.round(page)) > 0.002) {
-        GestureStateManager.fail(e.handlerTag);
-        return;
-      }
-      yielded.value = false;
-      startX.value = touch.absoluteX;
-      startY.value = touch.absoluteY;
-      decided.value = false;
-      warmed.value = false;
-    },
-    onTouchesMove: (e) => {
-      'worklet';
-      if (decided.value) return;
-      const touch = e.allTouches[0];
-      if (!touch) return;
-      const dx = touch.absoluteX - startX.value;
-      const dy = touch.absoluteY - startY.value;
-      // Read the scroll position as late as possible: right after a fling it can lag a frame or two.
-      if (scrollY.value > 1) {
-        decided.value = true;
-        GestureStateManager.fail(e.handlerTag);
-        return;
-      }
-      if (!warmed.value && dy > PREWARM && dy > Math.abs(dx)) {
-        warmed.value = true;
-        scheduleOnRN(show, true);
-      }
-      // Mostly downward: claim it early, before the tab pager can grab a sideways drift.
-      const downward = dy >= PULL_SLOP && dy > Math.abs(dx);
-      if (!downward && Math.abs(dx) < SLOP && dy > -PULL_SLOP) return;
-      decided.value = true;
-      const page = pagerPosition.value;
-      if (downward && Math.abs(page - Math.round(page)) <= 0.002) {
-        // Measure the pull from here, so the content doesn't jump by the slop.
-        startY.value = touch.absoluteY;
-        GestureStateManager.activate(e.handlerTag);
-      } else {
-        GestureStateManager.fail(e.handlerTag);
-      }
+      pulling.value = true;
+      // Measure the pull from here, so the content doesn't jump by the slop.
+      startY.value = e.absoluteY;
+      armed.value = false;
+      scheduleOnRN(show, true);
     },
     onUpdate: (e) => {
       'worklet';
-      const page = pagerPosition.value;
-      if (yielded.value || Math.abs(page - Math.round(page)) > 0.002) {
-        // The tabs are sliding: let them have it, and fold the pull away.
-        yielded.value = true;
-        armed.value = false;
-        pull.value = withSpring(0, SNAP);
-        return;
-      }
       const travel = Math.max(0, e.absoluteY - startY.value);
-      // Follows the finger 1:1 at first, then gets heavier and stops at MAX_PULL (about 105 points of
-      // finger travel reach the threshold).
-      const next = MAX_PULL * Math.tanh(travel / MAX_PULL);
-      pull.value = next;
-      const nowArmed = next >= THRESHOLD;
+      // Follows the finger 1:1, with no added weight, and stops at HOLD; that stop (with a tick) is
+      // the only place a release syncs.
+      pull.value = Math.min(travel, HOLD);
+      const nowArmed = travel >= HOLD;
       if (nowArmed !== armed.value) {
         armed.value = nowArmed;
         if (nowArmed) scheduleOnRN(tick);
@@ -203,10 +161,12 @@ export function GalaxyPull({
     },
     onDeactivate: (e) => {
       'worklet';
+      pulling.value = false;
       // Interrupted (another gesture took over, the app lost focus): fold back, don't sync.
-      if (armed.value && !e.canceled && !yielded.value) {
+      if (armed.value && !e.canceled) {
+        // Already resting at HOLD: nothing moves, the sync just starts.
         holding.value = true;
-        pull.value = withSpring(HOLD, SNAP);
+        pull.value = HOLD;
         scheduleOnRN(sync);
       } else {
         pull.value = withSpring(0, SNAP);
@@ -215,9 +175,8 @@ export function GalaxyPull({
     },
     onFinalize: () => {
       'worklet';
-      // A touch that warmed the galaxy but never became a pull: let it unmount again.
-      if (warmed.value && pull.value <= 0.5) scheduleOnRN(show, false);
-      warmed.value = false;
+      pulling.value = false;
+      if (pull.value <= 0.5) scheduleOnRN(show, false);
     },
   });
 
@@ -230,7 +189,7 @@ export function GalaxyPull({
   return (
     <GestureDetector gesture={pan}>
       <View style={styles.clip}>
-        {visible ? <GalaxyBand scope={scope} pull={pull} /> : null}
+        {visible ? <GalaxyBand scope={scope} pull={pull} holding={holding} /> : null}
         <Animated.View className="flex-1 bg-canvas" style={contentStyle}>
           {header}
           {children({ onScroll, scrollEventThrottle: 16, overScrollMode: 'never', simultaneousWith: pan })}
@@ -241,24 +200,39 @@ export function GalaxyPull({
 }
 
 /** Just the star (and, every 3rd pull, the Easter egg): the sync's progress shows in the header's pill. */
-function GalaxyBand({ scope, pull }: { scope: string; pull: SharedValue<number> }) {
+function GalaxyBand({ scope, pull, holding }: { scope: string; pull: SharedValue<number>; holding: SharedValue<boolean> }) {
   const open = usePullRefreshStore((s) => s.active && s.scope === scope);
   // Every 3rd pull brings the Easter egg, so it stays a surprise. pullCount counts the pull that's open.
   const egg = usePullRefreshStore((s) => s.active && s.scope === scope && isEggPull(s.pullCount));
   const reveal = useSharedValue(0);
+  /** The star's animation follows the finger (one full turn over a full pull) until the sync starts. */
+  const starProgress = useSharedValue(0);
+  const [syncing, setSyncing] = useState(false);
 
   useAnimatedReaction(
     () => pull.value,
     (value) => {
-      reveal.value = value / THRESHOLD;
+      reveal.value = value / HOLD;
+      starProgress.value = Math.min(Math.max(value / HOLD, 0), 1);
     },
   );
+  // Released at the stop: the star plays on its own while the sync runs, and keeps playing as the
+  // content folds away (rewinding it to follow the fold would jump mid-turn).
+  useAnimatedReaction(
+    () => holding.value,
+    (now, before) => {
+      if (now && !before) scheduleOnRN(setSyncing, true);
+    },
+  );
+  useEffect(() => {
+    if (!open) setSyncing(false);
+  }, [open]);
 
   return (
     // Fixed behind the content, already laid out: the pull only uncovers it. The star sits in the
     // middle of the slice the content rests open at.
     <View pointerEvents={open ? 'auto' : 'none'} style={styles.band}>
-      <GalaxyLoader variant="band" autoEgg={egg} reveal={reveal} bandFocus={HOLD} />
+      <GalaxyLoader variant="band" autoEgg={egg} reveal={reveal} bandFocus={HOLD} starProgress={syncing ? undefined : starProgress} />
     </View>
   );
 }

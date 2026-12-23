@@ -6,7 +6,8 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useSecurityStore } from '../store/useSecurityStore';
 import { useSignOutStore } from '../store/useSignOutStore';
 import { waitForHydration } from '../store/hydration';
-import { authenticate, getBiometricSupport, isAuthenticating } from '../utils/biometrics';
+import * as ScreenCapture from 'expo-screen-capture';
+import { authMessage, authenticate, getBiometricSupport, isAuthenticating } from '../utils/biometrics';
 import { FADE_EXIT } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 import { AmbientGlow } from './ui/AmbientGlow';
@@ -27,16 +28,20 @@ export function AppLockGate() {
   const [covered, setCovered] = useState(false);
   const [label, setLabel] = useState('Face ID');
   const [busy, setBusy] = useState(false);
+  /** Why the last try didn't unlock (too many tries, not recognised…); none after a plain cancel. */
+  const [problem, setProblem] = useState<string | null>(null);
   const backgroundedAt = useRef<number | null>(null);
 
   const unlock = useCallback(async () => {
     if (busy) return;
     setBusy(true);
+    setProblem(null);
     const support = await getBiometricSupport();
     setLabel(support.label);
-    const ok = await authenticate('Unlock Sirius');
+    const result = await authenticate('Unlock Sirius');
     setBusy(false);
-    if (ok) setLocked(false);
+    if (result === 'ok') setLocked(false);
+    else setProblem(authMessage(result, support.label));
   }, [busy]);
 
   useEffect(() => {
@@ -69,6 +74,18 @@ export function AppLockGate() {
     if (!enabled || !signedIn) setLocked(false);
   }, [enabled, signedIn]);
 
+  // With the lock on, Android keeps the app out of screenshots, screen recordings and the app
+  // switcher's preview. The cover below comes too late for the preview on many phones, which take it
+  // before the app hears it's leaving.
+  const protect = enabled && signedIn;
+  useEffect(() => {
+    if (!protect) return;
+    ScreenCapture.preventScreenCaptureAsync('app-lock').catch(() => {});
+    return () => {
+      ScreenCapture.allowScreenCaptureAsync('app-lock').catch(() => {});
+    };
+  }, [protect]);
+
   useEffect(() => {
     if (locked) unlock();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,6 +108,11 @@ export function AppLockGate() {
       <SiriusLogo size={72} />
       <Text className="text-foreground text-xl font-bold mt-8">Sirius is locked</Text>
       <Text className="text-muted text-sm mt-1.5 text-center">Unlock with {label} to see your data.</Text>
+      {problem ? (
+        <Text className="text-warn text-sm mt-3 text-center" accessibilityLiveRegion="polite">
+          {problem}
+        </Text>
+      ) : null}
 
       <PressableScale onPress={unlock} disabled={busy} accessibilityLabel={`Unlock with ${label}`} style={{ marginTop: 28, alignSelf: 'stretch' }}>
         <View className="h-14 flex-row items-center justify-center bg-cta" style={{ borderRadius: 16, borderCurve: 'continuous', opacity: busy ? 0.6 : 1 }}>

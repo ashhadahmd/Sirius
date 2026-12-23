@@ -46,7 +46,9 @@ export function AmbientGlow({ color, intensity, center = { x: 0.85, y: 0 }, radi
   return (
     <View pointerEvents="none" onLayout={onLayout} style={[StyleSheet.absoluteFill, style]}>
       {w > 0 && h > 0 && (
-        <Animated.View entering={FadeIn.duration(TIMING.fade)}>
+        // Drawn once into a GPU texture on Android, instead of re-rasterising three gradients on every
+        // frame the card scrolls or the tabs slide.
+        <Animated.View entering={FadeIn.duration(TIMING.fade)} renderToHardwareTextureAndroid>
         <Svg width={w} height={h}>
           <Defs>
             {lights.map((light, i) => (

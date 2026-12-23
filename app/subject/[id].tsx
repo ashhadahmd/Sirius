@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Screen } from '../../components/ui/Screen';
-import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View, type ListRenderItem } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -9,7 +9,7 @@ import type { LectureRecord, Subject, SubjectDetail } from '../../services/porta
 import { useAttendanceStore } from '../../store/useAttendanceStore';
 import { useSubjectDetails } from '../../store/selectors';
 import { GalaxyPull } from '../../components/GalaxyPull';
-import { FlatList as PullFlatList } from 'react-native-gesture-handler';
+import { FlatList as PullFlatList, ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { AttendanceRow } from '../../components/AttendanceRow';
 import { AttendanceStats } from '../../components/AttendanceStats';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
@@ -115,7 +115,7 @@ function LogFilters({ lectures, filter, onChange }: { lectures: LectureRecord[];
   const visible = LOG_FILTERS.filter((f) => f.value === 'all' || counts[f.value] > 0);
   if (visible.length <= 2) return null; // Only one kind of status: nothing to filter.
   return (
-    <ScrollView
+    <PullScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
@@ -146,7 +146,7 @@ function LogFilters({ lectures, filter, onChange }: { lectures: LectureRecord[];
           </Pressable>
         );
       })}
-    </ScrollView>
+    </PullScrollView>
   );
 }
 
@@ -224,6 +224,8 @@ function Summary({ subject, attend, miss, onAttend, onMiss }: { subject: Subject
 }
 
 /** Hairline between log rows, inside the card's side borders. Defined once so rows don't remount it. */
+const keyOf = (record: LectureRecord, index: number) => `${record.date}-${record.classNumber ?? index}`;
+
 function LogDivider() {
   return (
     <View className="bg-surface border-x border-border">
@@ -253,6 +255,26 @@ export default function SubjectDetailScreen() {
   const activeFilter: LogFilter = filter === 'all' || lectures.some((l) => l.status === filter) ? filter : 'all';
   const shown = useMemo(() => (activeFilter === 'all' ? lectures : lectures.filter((l) => l.status === activeFilter)), [lectures, activeFilter]);
   const last = shown.length - 1;
+  // Steady across renders, so tapping the what-if steppers doesn't redraw every row of the log.
+  const renderItem = useCallback<ListRenderItem<LectureRecord>>(
+    ({ item, index }) => (
+      // Each row draws its slice of one rounded card: top corners on the first, bottom on the last.
+      <View
+        className={`bg-surface border-x border-border ${index === 0 ? 'border-t' : ''} ${index === last ? 'border-b' : ''}`}
+        style={{
+          borderCurve: 'continuous',
+          borderTopLeftRadius: index === 0 ? CARD_RADIUS : 0,
+          borderTopRightRadius: index === 0 ? CARD_RADIUS : 0,
+          borderBottomLeftRadius: index === last ? CARD_RADIUS : 0,
+          borderBottomRightRadius: index === last ? CARD_RADIUS : 0,
+          overflow: 'hidden',
+        }}
+      >
+        <AttendanceRow record={item} />
+      </View>
+    ),
+    [last],
+  );
 
   const header = subject ? (
     <>
@@ -282,24 +304,9 @@ export default function SubjectDetailScreen() {
           <PullFlatList
             {...pull}
             data={shown}
-            keyExtractor={(record, index) => `${record.date}-${record.classNumber ?? index}`}
             ListHeaderComponent={header}
-            renderItem={({ item, index }) => (
-              // Each row draws its slice of one rounded card: top corners on the first, bottom on the last.
-              <View
-                className={`bg-surface border-x border-border ${index === 0 ? 'border-t' : ''} ${index === last ? 'border-b' : ''}`}
-                style={{
-                  borderCurve: 'continuous',
-                  borderTopLeftRadius: index === 0 ? CARD_RADIUS : 0,
-                  borderTopRightRadius: index === 0 ? CARD_RADIUS : 0,
-                  borderBottomLeftRadius: index === last ? CARD_RADIUS : 0,
-                  borderBottomRightRadius: index === last ? CARD_RADIUS : 0,
-                  overflow: 'hidden',
-                }}
-              >
-                <AttendanceRow record={item} />
-              </View>
-            )}
+            renderItem={renderItem}
+            keyExtractor={keyOf}
             ItemSeparatorComponent={LogDivider}
             ListEmptyComponent={
               <SurfaceCard>

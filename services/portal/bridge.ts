@@ -1,5 +1,5 @@
 import { MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS } from './config';
-import { BridgeInterruptedError, PortalError } from './errors';
+import { BridgeInterruptedError, PortalError, RequestFailedError } from './errors';
 import { useNetworkStore } from '../../store/useNetworkStore';
 
 export type BridgeResponse = {
@@ -128,29 +128,37 @@ export function reloadBridge() {
   inject?.(`location.replace(${JSON.stringify(BRIDGE_URL)});true;`);
 }
 
-export function handleBridgeMessage(raw: string) {
+/**
+ * `sender` is the host of the page that posted the message, as the WebView reports it. Only the portal
+ * itself can answer requests; any other page (Microsoft, after the portal sent the hidden page there)
+ * can only say where it is, so the bridge heads back.
+ */
+export function handleBridgeMessage(raw: string, sender: string | null) {
   let msg: { type?: string; id?: string; host?: string; title?: string; challenge?: boolean; url?: string; status?: number; html?: string; contentType?: string };
   try {
     msg = JSON.parse(raw);
   } catch {
     return;
   }
+  // Trust the WebView's word for where the page is over the page's own.
+  const host = sender ?? msg.host;
   if (msg.type === 'ready') {
-    const ok = msg.host === PORTAL_HOST && !msg.challenge;
+    const ok = host === PORTAL_HOST && !msg.challenge;
     setReady(ok);
     // Landed somewhere else (Microsoft, an error page): head straight back rather than waiting for the nudge.
-    if (msg.host && msg.host !== PORTAL_HOST && !msg.challenge && Date.now() - lastOffHostReturn > OFF_HOST_RETURN_GAP_MS) {
+    if (host && host !== PORTAL_HOST && !msg.challenge && Date.now() - lastOffHostReturn > OFF_HOST_RETURN_GAP_MS) {
       lastOffHostReturn = Date.now();
       reloadBridge();
     }
     return;
   }
+  if (host !== PORTAL_HOST) return;
   const request = msg.id ? pending.get(msg.id) : undefined;
   if (!request) return;
   if (msg.type === 'response') {
     request.resolve({ url: msg.url ?? '', status: msg.status ?? 0, html: msg.html ?? '', contentType: msg.contentType });
   } else if (msg.type === 'error') {
-    request.reject(unreachable());
+    request.reject(new RequestFailedError());
   }
 }
 

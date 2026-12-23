@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { interpolate, Extrapolation, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -54,7 +54,6 @@ export function TabBar({ index, position, onSelect }: Props) {
   const [measured, setMeasured] = useState<number | null>(null);
   const dockWidth = measured ?? windowWidth - DOCK_MARGIN * 2;
   const tabWidth = tabWidthFor(dockWidth);
-  const lastPress = useRef(0);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -106,9 +105,9 @@ export function TabBar({ index, position, onSelect }: Props) {
         <Pressable
           key={tab.key}
           onPress={() => {
-            const now = Date.now();
-            if (i === index || now - lastPress.current < 350) return;
-            lastPress.current = now;
+            // Like the system tab bars: only the tab already open is ignored, so quick taps across
+            // tabs all land (goTo retargets the slide from wherever it is).
+            if (i === index) return;
             Haptics.selectionAsync().catch(() => {});
             onSelect(i);
           }}

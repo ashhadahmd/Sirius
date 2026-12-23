@@ -68,22 +68,48 @@ export async function clearAllCookies(): Promise<void> {
   await deleteSession();
 }
 
+// The session is saved in one of two slots (A/B), with a pointer naming the live one. A save fills
+// the spare slot, then flips the pointer in a single write, then clears the old slot. If Android kills
+// the app at any point, the pointer still names a complete session, so the student stays signed in.
+// Sessions saved before 2.3 sit under the bare key ("legacy") and are still read, then cleared.
+type Slot = 'a' | 'b';
+const ACTIVE_KEY = `${SESSION_KEY}_active`;
+const slotKey = (slot: Slot | null) => (slot ? `${SESSION_KEY}_${slot}` : SESSION_KEY);
+
+async function activeSlot(): Promise<Slot | null> {
+  const slot = await SecureStore.getItemAsync(ACTIVE_KEY);
+  return slot === 'a' || slot === 'b' ? slot : null;
+}
+
 async function saveSession(cookies: Cookie[]): Promise<void> {
-  await deleteSession();
+  const live = await activeSlot();
+  const next: Slot = live === 'a' ? 'b' : 'a';
+  // The spare slot may hold a half-written save from a crash: clear it before reusing it.
+  await deleteSlot(next);
   const json = JSON.stringify(cookies);
   const chunks = Math.ceil(json.length / CHUNK_SIZE);
+  const base = slotKey(next);
   for (let i = 0; i < chunks; i++) {
-    await SecureStore.setItemAsync(`${SESSION_KEY}_${i}`, json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
+    await SecureStore.setItemAsync(`${base}_${i}`, json.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE));
   }
-  await SecureStore.setItemAsync(`${SESSION_KEY}_count`, String(chunks));
+  await SecureStore.setItemAsync(`${base}_count`, String(chunks));
+  // The commit point: from here on, the new session is the one that loads.
+  await SecureStore.setItemAsync(ACTIVE_KEY, next);
+  await deleteSlot(live);
+  if (live) await deleteSlot(null);
 }
 
 async function loadSession(): Promise<Cookie[] | null> {
-  const count = parseInt((await SecureStore.getItemAsync(`${SESSION_KEY}_count`)) ?? '', 10);
+  return (await loadSlot(await activeSlot())) ?? (await loadSlot(null));
+}
+
+async function loadSlot(slot: Slot | null): Promise<Cookie[] | null> {
+  const base = slotKey(slot);
+  const count = parseInt((await SecureStore.getItemAsync(`${base}_count`)) ?? '', 10);
   if (!count) return null;
   let json = '';
   for (let i = 0; i < count; i++) {
-    const chunk = await SecureStore.getItemAsync(`${SESSION_KEY}_${i}`);
+    const chunk = await SecureStore.getItemAsync(`${base}_${i}`);
     if (chunk == null) return null;
     json += chunk;
   }
@@ -94,10 +120,18 @@ async function loadSession(): Promise<Cookie[] | null> {
   }
 }
 
-async function deleteSession(): Promise<void> {
-  const count = parseInt((await SecureStore.getItemAsync(`${SESSION_KEY}_count`)) ?? '', 10) || 0;
+async function deleteSlot(slot: Slot | null): Promise<void> {
+  const base = slotKey(slot);
+  const count = parseInt((await SecureStore.getItemAsync(`${base}_count`)) ?? '', 10) || 0;
+  // Count first, so a slot is never left looking complete with chunks missing.
+  await SecureStore.deleteItemAsync(`${base}_count`);
   for (let i = 0; i < count; i++) {
-    await SecureStore.deleteItemAsync(`${SESSION_KEY}_${i}`);
+    await SecureStore.deleteItemAsync(`${base}_${i}`);
   }
-  await SecureStore.deleteItemAsync(`${SESSION_KEY}_count`);
+}
+
+/** Signing out: every slot, the pointer and any pre-2.3 session. */
+async function deleteSession(): Promise<void> {
+  await SecureStore.deleteItemAsync(ACTIVE_KEY);
+  await Promise.all([deleteSlot('a'), deleteSlot('b'), deleteSlot(null)]);
 }

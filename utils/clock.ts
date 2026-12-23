@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 const TICK_MS = 30_000;
@@ -63,4 +63,15 @@ const clock = (() => {
 
 export function useNow(): Date {
   return useSyncExternalStore(clock.subscribe, clock.get);
+}
+
+const minuteOf = () => Math.floor(clock.get().getTime() / 60_000);
+
+/**
+ * The current time, changing once a minute instead of on every half-minute tick: for screens that
+ * only show minutes, so they render half as often.
+ */
+export function useNowByMinute(): Date {
+  const minute = useSyncExternalStore(clock.subscribe, minuteOf);
+  return useMemo(() => new Date(minute * 60_000), [minute]);
 }

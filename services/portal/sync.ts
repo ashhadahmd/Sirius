@@ -2,7 +2,7 @@ import { useAdmitCardStore } from '../../store/useAdmitCardStore';
 import { useAttendanceStore } from '../../store/useAttendanceStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useFeeStore } from '../../store/useFeeStore';
-import { useSyncStore } from '../../store/useSyncStore';
+import { useSyncStore, type SyncSection } from '../../store/useSyncStore';
 import { useTimetableStore } from '../../store/useTimetableStore';
 import { refreshNetworkState, useNetworkStore } from '../../store/useNetworkStore';
 import type { Subject, SubjectDetail } from './types';
@@ -61,6 +61,14 @@ function buildAttendance(courses: PortalCourse[], html: string, fromCache = fals
 
 const SECTIONS = 6;
 
+/**
+ * Whether freshly parsed data matches what's saved. Most syncs change nothing, and skipping the store
+ * update then skips re-saving everything to disk (and re-rendering every screen that shows it).
+ */
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** False once any caller asks for a sync that reports its errors, even if it joined a quiet one. */
 let quietRun = true;
 
@@ -89,15 +97,17 @@ async function run(): Promise<void> {
   const cachedFeeCourses = useFeeStore.getState().fees?.courses;
   let coursesFailed = false;
   const failures: unknown[] = [];
-  let anySucceeded = false;
+  const updated: SyncSection[] = [];
+  const failed: SyncSection[] = [];
   let done = 0;
 
-  const section = async (work: () => Promise<void>) => {
+  const section = async (name: SyncSection, work: () => Promise<void>) => {
     try {
       await work();
-      anySucceeded = true;
+      updated.push(name);
     } catch (error) {
       if (error instanceof SessionExpiredError) throw error;
+      failed.push(name);
       failures.push(error);
     } finally {
       done += 1;
@@ -116,49 +126,54 @@ async function run(): Promise<void> {
 
     // Everything loads at once; an expired session is renewed once for all of them (see client.ts).
     await Promise.all([
-      section(async () => {
+      section('profile', async () => {
         const profile = parseDashboard(await fetchHtml(PAGES.dashboard));
         if (!live()) return;
         const previous = useAuthStore.getState().profile;
-        useAuthStore.getState().setProfile({ ...profile, profilePicture: previous?.profilePicture });
+        const next = { ...profile, profilePicture: previous?.profilePicture };
+        if (!same(previous, next)) useAuthStore.getState().setProfile(next);
       }),
-      section(async () => {
+      section('courses', async () => {
         await coursesPage;
       }),
-      section(async () => {
+      section('attendance', async () => {
         const html = await fetchHtml(PAGES.attendance);
         const list = await courses();
         const { data, details } = buildAttendance(list, html, coursesFailed);
         if (!live()) return;
-        useAttendanceStore.getState().replaceAll(data, details);
+        const current = useAttendanceStore.getState();
+        if (!same(current.data, data) || !same(current.subjectDetails, details)) current.replaceAll(data, details);
       }),
-      section(async () => {
+      section('timetable', async () => {
         const slots = parseTimetable(await fetchHtml(PAGES.timetable));
         const byCode = new Map((await courses()).filter((c) => c.code).map((c) => [c.code, c]));
         if (!live()) return;
-        useTimetableStore.getState().setEntries(
-          slots.map((slot) => {
-            const course = byCode.get(slot.courseCode);
-            return { ...slot, teacher: course?.teacher, section: course?.section };
-          }),
-        );
+        const entries = slots.map((slot) => {
+          const course = byCode.get(slot.courseCode);
+          return { ...slot, teacher: course?.teacher, section: course?.section };
+        });
+        if (!same(useTimetableStore.getState().entries, entries)) useTimetableStore.getState().setEntries(entries);
       }),
-      section(async () => {
+      section('fees', async () => {
         const fees = parseFees(await fetchHtml(PAGES.fees));
         const list = await courses();
         const assigned = list.map((c) => ({ code: c.code, name: c.name, creditHours: c.creditHours ?? 0 }));
         if (!live()) return;
-        useFeeStore.getState().setFees({ ...fees, courses: coursesFailed ? cachedFeeCourses : assigned.length ? assigned : undefined });
+        const next = { ...fees, courses: coursesFailed ? cachedFeeCourses : assigned.length ? assigned : undefined };
+        if (!same(useFeeStore.getState().fees, next)) useFeeStore.getState().setFees(next);
       }),
-      section(async () => {
+      section('admitCards', async () => {
         const cards = parseAdmitCards(await fetchHtml(PAGES.admitCards));
-        if (live()) useAdmitCardStore.getState().setCards(cards);
+        if (live() && !same(useAdmitCardStore.getState().cards, cards)) useAdmitCardStore.getState().setCards(cards);
       }),
     ]);
 
     if (!live()) return;
+    const anySucceeded = updated.length > 0;
+    // Recorded per section, so the ones that failed show as not updated. A sync where nothing
+    // updated changes nothing here: the error message (or, for an automatic sync, nothing) covers it.
     if (anySucceeded) {
-      useSyncStore.getState().markSynced();
+      useSyncStore.getState().markSynced(updated, failed);
       await captureWebViewSession().catch(() => {});
     }
     if (failures.length) {

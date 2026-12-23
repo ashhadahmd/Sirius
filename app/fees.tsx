@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { BehindSheets } from '../components/ui/BottomSheet';
 import { Screen } from '../components/ui/Screen';
 import { GalaxyPull } from '../components/GalaxyPull';
 import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
@@ -251,6 +252,7 @@ export default function FeesScreen() {
   return (
     <LayoutAnimationConfig skipEntering>
       <Screen>
+        <BehindSheets layer="screen">
         <GalaxyPull scope="fees" header={<ScreenHeader variant="back" title="Fees & Bills" />}>
           {(pull) => (
         <PullScrollView {...pull} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
@@ -300,6 +302,7 @@ export default function FeesScreen() {
         </PullScrollView>
           )}
         </GalaxyPull>
+        </BehindSheets>
 
         <FeeBillSheet
           visible={!!sheet}

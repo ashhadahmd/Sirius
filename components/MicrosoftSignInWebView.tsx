@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } fro
 import { Lock } from 'lucide-react-native';
 import { TypedWebView, WebViewHandle } from './TypedWebView';
 import { classifySignInUrl, isMicrosoftAuthorizeUrl, SignInStep } from '../services/portal/auth';
-import { MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS, PORTAL_START_TIMEOUT_MS } from '../services/portal/config';
+import { hostOf, MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS, PORTAL_START_TIMEOUT_MS } from '../services/portal/config';
 import { TIMING_CONFIG } from '../theme/motion';
 import { useTheme } from '../theme/useTheme';
 import { useSvgId } from './ui/useSvgId';
@@ -125,10 +125,6 @@ export type SignInBrowserBarHandle = {
   /** The page finished: complete to 100%, then fade out. */
   finish: () => void;
 };
-
-function hostOf(url: string): string | null {
-  return /^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? null;
-}
 
 export function SignInBrowserBar({
   ref,

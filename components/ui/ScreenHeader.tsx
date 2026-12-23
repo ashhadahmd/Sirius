@@ -18,13 +18,21 @@ type Props = {
   eyebrow?: string;
 };
 
+/** Longer than a screen's slide-back transition. */
+const BACK_GUARD_MS = 800;
+
 /** Screen header on the 20px grid, shared by every screen. */
 export function ScreenHeader({ title, variant = 'large', trailing, subtitle, eyebrow }: Props) {
   const { colors } = useTheme();
-  const wentBack = useRef(false);
+  /**
+   * A second tap during the slide back would pop the screen behind too, so taps are ignored for
+   * BACK_GUARD_MS after one. Only for that long: if the screen is still here afterwards (the
+   * transition was cancelled or never ran), Back works again instead of staying dead.
+   */
+  const wentBackAt = useRef(0);
   const goBack = () => {
-    if (wentBack.current || !router.canGoBack()) return;
-    wentBack.current = true;
+    if (Date.now() - wentBackAt.current < BACK_GUARD_MS || !router.canGoBack()) return;
+    wentBackAt.current = Date.now();
     releaseNavigationLock();
     router.back();
   };
