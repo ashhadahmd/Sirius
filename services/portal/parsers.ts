@@ -276,7 +276,7 @@ export function parseFees(html: string): FeeSummary {
     billNumber: details['fee bill number'] ?? details['bill number'],
     billStatus: /\bunpaid\b/i.test(billStatusText) ? 'generated' : /\bpaid\b/i.test(billStatusText) ? 'paid' : billStatusText ? 'generated' : undefined,
     registrationStatus: registration ? titleCase(registration) : undefined,
-    banks: installments ? undefined : parseFeeBillForm(html)?.banks,
+    banks: installments ? undefined : feeBanks(main, html),
     installments,
   };
 }
@@ -340,11 +340,21 @@ export type FeeBillForm = {
   banks: FeeBank[];
 };
 
+const BILL_FORM = 'form[data-download-form], form[action*="FeeBill"]';
+const billFormsIn = (scope: HTMLElement) => scope.querySelectorAll(BILL_FORM).map(parseFormIn).filter((f) => f !== null);
+
 /** The bill-download form for a voucher: the given feeBillId, else the page's first one. */
 export function parseFeeBillForm(html: string, feeBillId?: string): FeeBillForm | null {
   // The whole page, not just <main>: the download form can sit in a modal outside it.
-  const forms = parse(withoutScripts(html)).querySelectorAll('form[data-download-form], form[action*="FeeBill"]').map(parseFormIn);
-  return forms.find((f) => f && (!feeBillId || f.fields.feeBillId === feeBillId)) ?? null;
+  return billFormsIn(parse(withoutScripts(html))).find((f) => !feeBillId || f.fields.feeBillId === feeBillId) ?? null;
+}
+
+/**
+ * The banks a bill can be downloaded for. The form is normally inside <main>, which parseFees has
+ * already parsed, so the page is only parsed a second time when it isn't (a modal outside <main>).
+ */
+function feeBanks(main: HTMLElement, html: string): FeeBank[] | undefined {
+  return (billFormsIn(main)[0] ?? parseFeeBillForm(html))?.banks;
 }
 
 function parseFormIn(scope: HTMLElement | null): FeeBillForm | null {

@@ -3,6 +3,8 @@ export const PORTAL_ORIGIN = `https://${PORTAL_HOST}`;
 
 export const PORTAL_PATHS = {
   login: '/PortalAccount/Login',
+  /** A tiny file on the portal's site, for the hidden page to sit on; see bridge.ts. */
+  bridge: '/favicon.ico',
   dashboard: '/student',
   courses: '/student/Courses',
   attendance: '/student/Attendance',

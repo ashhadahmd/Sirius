@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TABULAR } from '../../theme/tokens';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Redirect } from 'expo-router';
 import Animated from 'react-native-reanimated';
@@ -8,7 +8,8 @@ import { AlertCircle, ArrowRight, Download, ShieldCheck, X } from 'lucide-react-
 import { finishSignIn, normalizeEmail, SignInStep } from '../../services/portal/auth';
 import { UNIVERSITY_EMAIL_DOMAIN } from '../../services/portal/config';
 import { PortalError } from '../../services/portal/errors';
-import { apkDownloadUrl, checkLatestVersion, CURRENT_VERSION } from '../../services/updateService';
+import { checkLatestVersion, CURRENT_VERSION } from '../../services/updateService';
+import { installCopy, useUpdateStore } from '../../store/useUpdateStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { MicrosoftSignInWebView, SignInBrowserBar, type SignInBrowserBarHandle } from '../../components/MicrosoftSignInWebView';
 import { MicrosoftLogo } from '../../components/ui/MicrosoftLogo';
@@ -62,6 +63,8 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [updateRequired, setUpdateRequired] = useState(false);
+  const install = useUpdateStore((s) => s.install);
+  const installStatus = installCopy(install);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const browserBar = useRef<SignInBrowserBarHandle>(null);
   const keyboardVisible = useKeyboardVisible();
@@ -187,10 +190,21 @@ export default function LoginScreen() {
                       <Text className="text-foreground text-xl font-bold mb-2">{updateRequired ? 'Update required' : 'Update available'}</Text>
                       <Text className="text-muted leading-relaxed mb-6">
                         {updateRequired
-                          ? 'This version of Sirius is out of date. Download the latest release to keep using the app.'
+                          ? 'This version of Sirius is out of date. Update to keep using the app.'
                           : 'A newer version of Sirius is out. You can update now or keep signing in with this one.'}
                       </Text>
-                      {primaryCta('Download update', () => Linking.openURL(apkDownloadUrl(latestVersion ?? CURRENT_VERSION)), <Download size={18} color={colors.ctaFg} />)}
+                      {primaryCta(
+                        install.step === 'idle' ? 'Update now' : installStatus.action,
+                        () => useUpdateStore.getState().update(latestVersion ?? CURRENT_VERSION),
+                        <Download size={18} color={colors.ctaFg} />,
+                      )}
+                      {installStatus.status && install.step !== 'downloading' ? (
+                        <Text className="text-muted text-xs text-center mt-3">{installStatus.status}</Text>
+                      ) : install.step === 'downloading' && install.progress !== null ? (
+                        <Text className="text-muted text-xs text-center mt-3" style={TABULAR}>
+                          {Math.round(install.progress * 100)}%
+                        </Text>
+                      ) : null}
                     </SurfaceCard>
                     {!updateRequired ? (
                       <Pressable

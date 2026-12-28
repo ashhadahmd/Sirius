@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { HIDDEN_WEBVIEW_PROPS, HIDDEN_WEBVIEW_STYLE } from './TypedWebView';
 import { TypedWebView, WebViewHandle } from './TypedWebView';
-import { hostOf, MICROSOFT_LOGIN_HOST, PORTAL_HOST, PORTAL_ORIGIN, PORTAL_PATHS } from '../services/portal/config';
+import { hostOf, MICROSOFT_LOGIN_HOST, PORTAL_HOST } from '../services/portal/config';
 import {
   attachBridge,
   BRIDGE_READY_PROBE,
+  bridgeStartUrl,
   handleBridgeMessage,
   isBridgeReady,
   markBridgeError,
@@ -55,6 +56,8 @@ export function PortalBridgeHost() {
 
 function BridgeWebView() {
   const ref = useRef<WebViewHandle>(null);
+  // Read once: later moves between the light and full page go through reloadBridge.
+  const [uri] = useState(bridgeStartUrl);
 
   useEffect(() => attachBridge((js) => ref.current?.injectJavaScript(js)), []);
 
@@ -62,7 +65,7 @@ function BridgeWebView() {
   useEffect(
     () =>
       useNetworkStore.subscribe((s, prev) => {
-        if (s.status === 'online' && prev.status !== 'online' && !isBridgeReady()) reloadBridge();
+        if (s.status === 'online' && prev.status !== 'online' && !isBridgeReady()) reloadBridge('light');
       }),
     [],
   );
@@ -71,7 +74,7 @@ function BridgeWebView() {
     <View {...HIDDEN_WEBVIEW_PROPS} style={HIDDEN_WEBVIEW_STYLE}>
       <TypedWebView
         ref={ref}
-        source={{ uri: `${PORTAL_ORIGIN}${PORTAL_PATHS.login}` }}
+        source={{ uri }}
         injectedJavaScript={BRIDGE_READY_PROBE}
         onMessage={(e) => handleBridgeMessage(e.nativeEvent.data, hostOf(e.nativeEvent.url))}
         // Every address goes through mayLoad: a narrower whitelist would hand the rest to the phone to open.

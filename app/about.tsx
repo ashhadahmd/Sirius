@@ -5,7 +5,8 @@ import { Linking, ScrollView, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { Bug, Code2, Download, FolderGit2, GitPullRequest, Lightbulb, Mail, RefreshCw, Sparkles, Stethoscope } from 'lucide-react-native';
-import { apkDownloadUrl, checkLatestVersion, REPO_URL } from '../services/updateService';
+import { checkLatestVersion, REPO_URL } from '../services/updateService';
+import { installCopy, useUpdateStore } from '../store/useUpdateStore';
 import { refreshNetworkState } from '../store/useNetworkStore';
 import { useWelcomeStore } from '../store/useWelcomeStore';
 import { useContributorsStore, type Contributor } from '../store/useContributorsStore';
@@ -27,9 +28,11 @@ type UpdateCheck = { state: 'idle' } | { state: 'checking' } | { state: 'offline
 export default function AboutScreen() {
   const [update, setUpdate] = useState<UpdateCheck>({ state: 'idle' });
   const { copied, copy } = useCopy();
+  const install = useUpdateStore((s) => s.install);
+  const installStatus = installCopy(install).status;
   const checkUpdate = async () => {
     if (update.state === 'checking') return;
-    if (update.state === 'available') return Linking.openURL(apkDownloadUrl(update.version));
+    if (update.state === 'available') return useUpdateStore.getState().update(update.version);
     setUpdate({ state: 'checking' });
     const network = await refreshNetworkState();
     if (network === 'offline') return setUpdate({ state: 'offline' });
@@ -39,7 +42,9 @@ export default function AboutScreen() {
     setUpdate(result.isLatest ? { state: 'latest' } : { state: 'available', version: result.latestVersion });
   };
   const updateSubtitle =
-    update.state === 'checking'
+    update.state === 'available' && installStatus
+      ? installStatus
+      : update.state === 'checking'
       ? 'Checking…'
       : update.state === 'offline'
         ? 'Offline · Connect to check'
@@ -110,9 +115,9 @@ export default function AboutScreen() {
               <ListRow icon={Mail} title="Priority Support" subtitle="Email the developer" trailing="external" onPress={emailSupport} />
               <ListRow
                 icon={update.state === 'available' ? Download : RefreshCw}
-                title={update.state === 'available' ? 'Download update' : 'Check for updates'}
+                title={update.state === 'available' ? 'Update Sirius' : 'Check for updates'}
                 subtitle={updateSubtitle}
-                trailing={update.state === 'available' ? 'external' : 'none'}
+                trailing="none"
                 onPress={checkUpdate}
               />
               <ListRow

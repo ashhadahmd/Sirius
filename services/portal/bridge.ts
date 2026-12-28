@@ -26,8 +26,26 @@ type Pending = {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const SIGNED_OUT_URL = `https://${MICROSOFT_LOGIN_HOST}/`;
-/** Where the bridge lives. A reload goes back here, so a bridge stranded on another host recovers. */
-export const BRIDGE_URL = `${PORTAL_ORIGIN}${PORTAL_PATHS.login}`;
+/**
+ * Where the bridge lives. Requests only need some page on the portal's site to be sent from, so it sits
+ * on the portal's 3 KB icon ('light') instead of a real page, whose styles and scripts are over 1 MB.
+ * The login page ('full') is the fallback: Cloudflare's check needs a real page to run in. A reload goes
+ * back to one of these, so a bridge stranded on another host recovers.
+ */
+type BridgePage = 'light' | 'full';
+const BRIDGE_URLS: Record<BridgePage, string> = {
+  light: `${PORTAL_ORIGIN}${PORTAL_PATHS.bridge}`,
+  full: `${PORTAL_ORIGIN}${PORTAL_PATHS.login}`,
+};
+let bridgePage: BridgePage = 'light';
+/** The light page didn't work, so this run of the app stays on the full one. */
+let lightBroken = false;
+
+/** The address a newly mounted bridge opens. */
+export function bridgeStartUrl(): string {
+  bridgePage = lightBroken ? 'full' : 'light';
+  return BRIDGE_URLS[bridgePage];
+}
 
 let inject: ((js: string) => void) | null = null;
 let ready = false;
@@ -121,11 +139,13 @@ useNetworkStore.subscribe((s, prev) => {
   if (s.status === 'offline' && prev.status !== 'offline') failEveryone(offlineError);
 });
 
-export function reloadBridge() {
+/** `full` after a Cloudflare check (it needs a real page); otherwise the light page, unless it's failed before. */
+export function reloadBridge(page: BridgePage = 'full') {
+  bridgePage = lightBroken ? 'full' : page;
   // A reload is the recovery: later requests mustn't trigger another one for the same failure.
   errored = false;
   setReady(false);
-  inject?.(`location.replace(${JSON.stringify(BRIDGE_URL)});true;`);
+  inject?.(`location.replace(${JSON.stringify(BRIDGE_URLS[bridgePage])});true;`);
 }
 
 /**
@@ -144,11 +164,17 @@ export function handleBridgeMessage(raw: string, sender: string | null) {
   const host = sender ?? msg.host;
   if (msg.type === 'ready') {
     const ok = host === PORTAL_HOST && !msg.challenge;
+    if (!ok && bridgePage === 'light') {
+      // Cloudflare's check, or a redirect elsewhere: the real page can deal with either.
+      lightBroken = true;
+      reloadBridge('full');
+      return;
+    }
     setReady(ok);
     // Landed somewhere else (Microsoft, an error page): head straight back rather than waiting for the nudge.
     if (host && host !== PORTAL_HOST && !msg.challenge && Date.now() - lastOffHostReturn > OFF_HOST_RETURN_GAP_MS) {
       lastOffHostReturn = Date.now();
-      reloadBridge();
+      reloadBridge('light');
     }
     return;
   }
@@ -175,12 +201,15 @@ function waitUntilReady(timeoutMs: number, signal?: AbortSignal): Promise<void> 
   if (useNetworkStore.getState().status === 'offline') return Promise.reject(offlineError());
   if (errored) {
     errored = false;
-    reloadBridge();
+    reloadBridge(bridgePage);
   }
   if (!nudge) {
     nudge = setTimeout(() => {
       nudge = null;
-      if (!ready) reloadBridge();
+      if (ready) return;
+      // The light page never answered: fall back to the real one for the rest of this run.
+      if (bridgePage === 'light') lightBroken = true;
+      reloadBridge('full');
     }, timeoutMs / 2);
   }
   return new Promise((resolve, reject) => {

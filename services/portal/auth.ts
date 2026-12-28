@@ -44,7 +44,7 @@ export async function finishSignIn(): Promise<void> {
   } catch {
     throw new SignInError('Signed in, but the session could not be saved on this device. Please try again.');
   }
-  reloadBridge();
+  reloadBridge('light');
 }
 
 export async function restoreSavedSession(): Promise<boolean> {

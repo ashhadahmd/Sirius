@@ -1,11 +1,13 @@
-import { ArrowLeftRight, CloudOff, KeyRound, LifeBuoy, ShieldCheck, Sparkles, Wifi, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, Download, Gauge, CloudOff, KeyRound, LifeBuoy, ShieldCheck, Sparkles, Wifi, type LucideIcon } from 'lucide-react-native';
 
 export type Note = { icon: LucideIcon; title: string; detail: string };
 
 /** Shown in the welcome sheet's "What's new" tab. Update with every release. */
 export const WHATS_NEW: { version: string; notes: Note[] } = {
-  version: '2.2.1',
+  version: '2.2.2',
   notes: [
+    { icon: Download, title: 'Update inside the app', detail: 'Tap Update and Sirius downloads the new version itself, then Android asks you to confirm. No browser, no hunting through Downloads.' },
+    { icon: Gauge, title: 'Quicker on slow internet', detail: 'Sirius loads far less in the background before it syncs, so it’s ready sooner after you open it or get signal back.' },
     { icon: ArrowLeftRight, title: 'Smoother tab swiping', detail: 'Tabs follow your finger and always settle on a tab, and a swipe while a course opens no longer switches tabs behind it.' },
     { icon: Sparkles, title: 'Pull all the way to sync', detail: 'Sync starts only when you pull down to the stop, and the star turns as you pull.' },
     { icon: CloudOff, title: 'Honest sync status', detail: 'If the portal can’t give Sirius one section, like fees, Home says which one didn’t update instead of showing everything as fresh.' },
