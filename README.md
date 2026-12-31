@@ -29,7 +29,7 @@
 - 🔄 **Always Fresh**: Pull down on any screen to sync, and Sirius refreshes by itself while it's open. Your last synced data is always there, even without a connection.
 - 🔔 **Update Notifications**: Sirius tells you when a new release is out on GitHub, and you can check anytime from About.
 
-> **Privacy:** Your password and portal data never leave your phone; everything is read from the portal on-device.
+> **Privacy:** Your password and portal data never leave your phone; everything is read from the portal on-device. Sirius sends anonymous app-open counts and crash reports through Firebase, so we know how many students use it and can fix crashes quickly: no portal data, no advertising or device ID. Turn both off in Profile → Share usage & crash reports.
 
 ## 🛠️ Technology Stack
 

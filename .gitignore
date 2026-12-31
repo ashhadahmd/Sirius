@@ -43,3 +43,6 @@ yarn-error.*
 # Local build output
 *.apk
 *.aab
+
+# Firebase config for local builds; kept out of the public repo.
+google-services.json

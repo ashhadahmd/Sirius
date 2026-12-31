@@ -18,6 +18,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import { useTheme } from '../theme/useTheme';
 import '../store/useThemeStore';
+// Loaded at launch so a student's choice about usage counts is applied straight away.
+import '../store/usePrivacyStore';
 import { startNetworkMonitor } from '../store/useNetworkStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});

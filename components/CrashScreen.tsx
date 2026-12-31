@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { ErrorBoundaryProps } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/useTheme';
 import { useCopy } from '../utils/clipboard';
 import { diagnostics } from '../utils/feedback';
+import { reportCaughtCrash } from '../services/analytics';
 
 /**
  * Shown instead of the app when a screen crashes while drawing (say, a portal page in a shape Sirius
@@ -16,6 +17,8 @@ export function CrashScreen({ error, retry }: ErrorBoundaryProps) {
   const { copied, copy } = useCopy();
   // The error's name and message say where it broke; no stack, and nothing personal (see diagnostics()).
   const details = `${diagnostics()}\nCrash: ${error.name}: ${error.message}`.slice(0, 1500);
+  // Sent once per crash (if the student shares usage), so it's seen without anyone having to copy it.
+  useEffect(() => reportCaughtCrash(error), [error]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>

@@ -5,7 +5,7 @@ import { ScrollView as PullScrollView } from 'react-native-gesture-handler';
 import { pushOnce } from '../utils/navigation';
 import { ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
-import { CalendarRange, Fingerprint, GraduationCap, Hash, IdCard, Info, LogOut, Mail, ScanFace, Share2, Wallet } from 'lucide-react-native';
+import { CalendarRange, ChartColumn, Fingerprint, GraduationCap, Hash, IdCard, Info, LogOut, Mail, ScanFace, Share2, Wallet } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { SHARE_MESSAGE } from '../services/updateService';
 import { useFeeSummary, useProfile } from '../store/selectors';
@@ -14,6 +14,7 @@ import { formatShortDate } from '../utils/time';
 import { feeStatus } from '../utils/fees';
 import { useSignOutStore } from '../store/useSignOutStore';
 import { useSecurityStore } from '../store/useSecurityStore';
+import { usePrivacyStore } from '../store/usePrivacyStore';
 import { useAdmitCardStore } from '../store/useAdmitCardStore';
 import { openAdmitCards } from '../utils/admitCards';
 import { authMessage, authenticate, useBiometricSupport } from '../utils/biometrics';
@@ -178,6 +179,7 @@ export default function ProfileScreen() {
                   />
                 }
               />
+              <UsageRow />
               <ListRow
                 icon={Share2}
                 title="Share with classmates"
@@ -194,5 +196,26 @@ export default function ProfileScreen() {
         </GalaxyPull>
       </View>
     </LayoutAnimationConfig>
+  );
+}
+
+/** Its own component, so flipping it doesn't redraw the whole Profile screen. */
+function UsageRow() {
+  const shareUsage = usePrivacyStore((s) => s.shareUsage);
+  const subtitle = shareUsage ? 'App opens and crash reports, anonymously. Nothing from your portal' : 'Off. Sirius sends no usage counts or crash reports';
+  return (
+    <ListRow
+      icon={ChartColumn}
+      title="Share usage & crash reports"
+      subtitle={subtitle}
+      accessory={
+        <Toggle
+          value={shareUsage}
+          onValueChange={(on) => usePrivacyStore.getState().setShareUsage(on)}
+          accessibilityLabel="Share usage and crash reports"
+          accessibilityHint={subtitle}
+        />
+      }
+    />
   );
 }
