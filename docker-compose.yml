@@ -9,6 +9,10 @@ services:
       # Gradle and NDK downloads, kept between builds.
       - gradle_cache:/root/.gradle
       - android_ndk:/opt/android-sdk/ndk
+      # Compiled C++ from earlier builds (see ccache below).
+      - ccache:/root/.ccache
+      # Skips release lint, ~3–4 minutes a build; see the file.
+      - ./docker/skip-release-lint.gradle:/root/.gradle/init.d/skip-release-lint.gradle:ro
     working_dir: /app
     environment:
       - PROFILE=${PROFILE:-preview}
@@ -22,9 +26,20 @@ services:
       - GRADLE_OPTS=-Dorg.gradle.caching=true -Dorg.gradle.parallel=true -Dorg.gradle.jvmargs=-Xmx6g
       # An Expo access token (expo.dev → Account settings → Access tokens), so the build can sign in.
       - EXPO_TOKEN=${EXPO_TOKEN:-}
+      # The native C++ (React Native, Reanimated, Gesture Handler, …) was ~11 minutes of every build,
+      # recompiled from scratch because each build runs in a new folder. ccache keeps the results:
+      # CMake picks it up from these variables, and the folder-name settings let a build in a new
+      # folder reuse the last one's work.
+      - CMAKE_C_COMPILER_LAUNCHER=ccache
+      - CMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - CCACHE_DIR=/root/.ccache
+      - CCACHE_BASEDIR=/tmp/root/eas-build-local-nodejs
+      - CCACHE_NOHASHDIR=true
+      - CCACHE_MAXSIZE=8G
     stdin_open: true
     tty: true
 
 volumes:
   gradle_cache:
   android_ndk:
+  ccache:

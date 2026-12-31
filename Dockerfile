@@ -58,6 +58,12 @@ RUN yes | sdkmanager --licenses \
 
 # The project is mounted at /app; git refuses a folder owned by another user unless told it's safe.
 RUN git config --system --add safe.directory '*'
+
+# Added as their own layers, so the layers above didn't need rebuilding:
+# ccache remembers compiled C++ between builds (see docker-compose.yml), and the SDK parts the build
+# itself asks for would otherwise be downloaded again on every build (~1 minute).
+RUN apt-get update && apt-get install -y ccache && rm -rf /var/lib/apt/lists/*
+RUN yes | sdkmanager "build-tools;37.0.0" "platforms;android-37.0" "cmake;3.22.1" > /dev/null
 WORKDIR /app
 
 # Hardcode the EAS build command with a default profile
